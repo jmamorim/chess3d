@@ -59,14 +59,23 @@ const char* curseName(uint8_t bit) {
     }
 }
 
-Battle::Battle(int attackerType, bool attackerWhite, int attackerHp, int defenderType, int defenderHp, uint32_t seed)
+Battle::Battle(int attackerType, bool attackerWhite, int attackerHp, int defenderType, int defenderHp, uint32_t seed,
+               const Mods& attacker, const Mods& defender)
     : rng_(seed), aiRng_(seed ^ 0xA5A5A5A5u) {
     f_[0].type = attackerType;
     f_[0].white = attackerWhite;
-    f_[0].hp = std::clamp(attackerHp, 1, maxHp(attackerType));
+    f_[0].mods = attacker;
+    f_[0].maxHp = battle::maxHp(attackerType, attacker);
+    f_[0].hp = std::clamp(attackerHp, 1, f_[0].maxHp);
     f_[1].type = defenderType;
     f_[1].white = !attackerWhite;
-    f_[1].hp = std::clamp(defenderHp, 1, maxHp(defenderType));
+    f_[1].mods = defender;
+    f_[1].maxHp = battle::maxHp(defenderType, defender);
+    f_[1].hp = std::clamp(defenderHp, 1, f_[1].maxHp);
+    for (int i = 0; i < 2; ++i) {
+        prepare(i, f_[i].mods.startGuard ? 1 : 0, f_[i].mods.startEmpowered);
+        gain(i, f_[i].mods.startCharge);
+    }
     // The capturing piece always strikes first; speed only affects dodging.
 }
 
@@ -93,6 +102,25 @@ std::string Battle::label(int i) const {
     return std::string(f_[i].white ? "White " : "Black ") + statsOf(f_[i].type).name;
 }
 
+int Battle::lose(int i, int amount) {
+    Fighter& f = f_[i];
+    int lost = std::min(amount, f.hp);
+    if (lost >= f.hp && f.mods.phoenix && !f.phoenixSpent) {
+        f.phoenixSpent = true;
+        phoenixPending_ = i;
+        lost = f.hp - 1;
+    }
+    f.hp -= lost;
+    return lost;
+}
+
+void Battle::flushPhoenix(std::vector<Event>& out) {
+    if (phoenixPending_ < 0) return;
+    const int i = phoenixPending_;
+    phoenixPending_ = -1;
+    push(out, {Event::Status, i, i, 0, false, {}, label(i) + " rises from the ashes!", "PHOENIX"});
+}
+
 void Battle::push(std::vector<Event>& out, Event e) const {
     e.hp[0] = f_[0].hp;
     e.hp[1] = f_[1].hp;
@@ -105,6 +133,12 @@ int Battle::hit(std::vector<Event>& out, int actor, float power, bool pierce, fl
     if (f_[target].hp <= 0) return 0;
     const Stats& a = statsOf(f_[actor].type);
     const Stats& d = statsOf(f_[target].type);
+    const Mods& am = f_[actor].mods;
+    const Mods& dm = f_[target].mods;
+    float atk = static_cast<float>(a.atk + am.atk);
+    if (am.atkPct) atk *= (100 + am.atkPct) / 100.0f;
+    float def = static_cast<float>(d.def + dm.def);
+    if (dm.defPct) def *= (100 + dm.defPct) / 100.0f;
     if (f_[actor].empowered) {
         power *= kRallyMult;
         f_[actor].empowered = false;
@@ -112,7 +146,7 @@ int Battle::hit(std::vector<Event>& out, int actor, float power, bool pierce, fl
     if (f_[actor].status[static_cast<int>(Status::AtkDown)] > 0) power *= kAtkDownMult;
     if (!sure) {
         // Faster targets dodge a little more often.
-        missChance += std::max(0, d.spd - a.spd) * 0.02f;
+        missChance += std::max(0, d.spd + dm.spd - a.spd - am.spd) * 0.02f;
         if (f_[target].status[static_cast<int>(Status::Haste)] > 0) missChance += kHasteMiss;
         if (f_[target].evading) {
             missChance = std::max(missChance, kFeintMiss);
@@ -124,34 +158,53 @@ int Battle::hit(std::vector<Event>& out, int actor, float power, bool pierce, fl
         }
     }
     const bool crit = roll() < kCritChance;
-    float raw = a.atk * power * (0.9f + 0.2f * roll());
+    float raw = atk * power * (0.9f + 0.2f * roll());
     // Fatigue: long fights hit ever harder, so two healers cannot stall forever.
     raw *= 1.0f + kFatiguePerTurn * std::max(0, turns_ - kFatigueAfter);
     if (crit) raw *= kCritMult;
-    else if (!pierce) raw -= d.def * 0.5f;
+    else if (!pierce) raw -= def * 0.5f;
     if (f_[target].status[static_cast<int>(Status::DefDown)] > 0) raw *= kDefDownMult;
     const int guard = sure ? 0 : f_[target].guard;
     float taken = raw;
     if (guard == 1) taken *= 0.5f;
     if (guard == 2) taken *= 0.25f;
     const int dmg = std::min(f_[target].hp, std::max(1, static_cast<int>(std::lround(taken))));
-    f_[target].hp -= dmg;
+    lose(target, dmg);
     gain(actor, 3 * dmg);
     gain(target, 2 * dmg);
     std::string text = (crit ? "Critical! " : "") + label(target) + " takes " + std::to_string(dmg) + " damage";
     push(out, {Event::Hit, actor, target, dmg, crit, {}, text + (f_[target].hp == 0 ? " and falls!" : "!")});
+    flushPhoenix(out);
     if (guard == 2) {
         f_[target].guard = 0;  // Bulwark answers one blow
         if (f_[target].hp > 0) {
             const int back = std::max(1, static_cast<int>(std::lround(std::max(raw, 1.0f) * 0.5f)));
-            const int lost = std::min(back, f_[actor].hp);
-            f_[actor].hp -= lost;
+            const int lost = lose(actor, back);
             gain(target, 3 * lost);
             gain(actor, 2 * lost);
             push(out, {Event::Hit, target, actor, back, false, {},
                        label(target) + " strikes back for " + std::to_string(back) + (f_[actor].hp == 0 ? " - KO!" : "!")});
+            flushPhoenix(out);
         }
     }
+    if (am.lifestealPct > 0 && f_[actor].hp > 0) {
+        const int amount = std::min(f_[actor].maxHp - f_[actor].hp, dmg * am.lifestealPct / 100);
+        if (amount > 0) {
+            f_[actor].hp += amount;
+            push(out, {Event::Heal, actor, actor, amount, false, {}, label(actor) + " drains " + std::to_string(amount) + " HP.", "LIFESTEAL"});
+        }
+    }
+    if (dm.thornsPct > 0 && f_[target].hp > 0 && f_[actor].hp > 0) {
+        const int back = std::max(1, dmg * dm.thornsPct / 100);
+        const int lost = lose(actor, back);
+        gain(target, 3 * lost);
+        gain(actor, 2 * lost);
+        push(out, {Event::Hit, target, actor, back, false, {},
+                   label(actor) + " is pricked for " + std::to_string(back) + (f_[actor].hp == 0 ? " - KO!" : "!"), "THORNS"});
+        flushPhoenix(out);
+    }
+    if (am.burnChancePct > 0 && f_[target].hp > 0 && roll() * 100.0f < static_cast<float>(am.burnChancePct))
+        applyStatus(out, actor, target, Status::Burn, 2);
     return dmg;
 }
 
@@ -172,13 +225,13 @@ std::vector<Event> Battle::act(Command c) {
     for (Status s : {Status::Burn, Status::Bleed}) {
         if (st_(self, s) <= 0) continue;
         const int percent = s == Status::Burn ? kBurnPercent : kBleedPercent;
-        const int dmg = std::min(self.hp, std::max(1, maxHp(self.type) * percent / 100));
-        self.hp -= dmg;
+        const int dmg = lose(me, std::max(1, self.maxHp * percent / 100));
         gain(me, 2 * dmg);
         push(out, {Event::Tick, me, me, dmg, false, {},
                    who + " takes " + std::to_string(dmg) + (s == Status::Burn ? " burn" : " bleed") + " damage" +
                        (self.hp == 0 ? " and falls!" : "!"),
                    statusName(s)});
+        flushPhoenix(out);
         if (self.hp <= 0) {
             turn_ = 1 - turn_;
             ++turns_;
@@ -186,7 +239,7 @@ std::vector<Event> Battle::act(Command c) {
         }
     }
     if (st_(self, Status::Regen) > 0) {
-        const int amount = std::min(maxHp(self.type) - self.hp, std::max(1, maxHp(self.type) * kRegenPercent / 100));
+        const int amount = std::min(self.maxHp - self.hp, std::max(1, self.maxHp * kRegenPercent / 100));
         self.hp += amount;
         if (amount > 0)
             push(out, {Event::Heal, me, me, amount, false, {}, who + " regenerates " + std::to_string(amount) + " HP.", "REGEN"});
@@ -222,7 +275,7 @@ std::vector<Event> Battle::act(Command c) {
     move_ = static_cast<int8_t>(c);
     const Stats& st = statsOf(self.type);
     auto heal = [&](int percent) {
-        const int amount = std::min(maxHp(self.type) - self.hp, maxHp(self.type) * percent / 100);
+        const int amount = std::min(self.maxHp - self.hp, self.maxHp * percent / 100);
         self.hp += amount;
         return amount;
     };
@@ -234,7 +287,7 @@ std::vector<Event> Battle::act(Command c) {
             break;
         case Command::Guard: {
             self.guard = 1;
-            const int amount = std::min(maxHp(self.type) - self.hp, std::max(1, maxHp(self.type) / 20));
+            const int amount = std::min(self.maxHp - self.hp, std::max(1, self.maxHp / 20));
             self.hp += amount;
             push(out, {Event::Guard, me, me, amount, false, {},
                        who + " guards" + (amount > 0 ? " and recovers " + std::to_string(amount) + " HP." : "."), "GUARD"});
@@ -280,7 +333,7 @@ std::vector<Event> Battle::act(Command c) {
                 case 3: {
                     const int dealt = hit(out, me, 1.0f, false, 0.05f);
                     if (dealt > 0 && self.hp > 0) {
-                        const int amount = std::min(maxHp(self.type) - self.hp, std::max(1, dealt / 2));
+                        const int amount = std::min(self.maxHp - self.hp, std::max(1, dealt / 2));
                         self.hp += amount;
                         push(out, {Event::Heal, me, me, amount, false, {}, who + " drains " + std::to_string(amount) + " HP."});
                     }
@@ -347,7 +400,7 @@ std::vector<Event> Battle::act(Command c) {
 
 Command Battle::aiChoice() {
     const Fighter& self = f_[turn_];
-    const float hpFrac = static_cast<float>(self.hp) / maxHp(self.type);
+    const float hpFrac = static_cast<float>(self.hp) / self.maxHp;
     auto has = [&](Status s) { return self.status[static_cast<int>(s)] > 0; };
     const bool dot = has(Status::Burn) || has(Status::Bleed);
     if (canUse(Command::Ultimate)) {
@@ -423,7 +476,7 @@ std::vector<int> adjacentAllies(const std::array<int8_t, 64>& board, int s) {
 }
 
 int healAmount(const std::array<int8_t, 64>& board, const Units& units, int s, int percent) {
-    return std::min(units[s].dmg, maxHp(typeAt(board, s)) * percent / 100);
+    return std::min(units[s].dmg, maxHp(typeAt(board, s), units[s].mods) * percent / 100);
 }
 
 }  // namespace
@@ -488,7 +541,7 @@ std::vector<Hit> strikeTargets(const std::array<int8_t, 64>& board, int s) {
 
 // Board damage never kills: a piece keeps at least 1 HP.
 int strikeDamage(const std::array<int8_t, 64>& board, const Units& units, const Hit& h) {
-    const int cap = maxHp(typeAt(board, h.square)) - 1;
+    const int cap = maxHp(typeAt(board, h.square), units[h.square].mods) - 1;
     return std::max(0, std::min(cap, units[h.square].dmg + h.amount) - units[h.square].dmg);
 }
 
@@ -529,7 +582,7 @@ std::vector<AbilityEffect> useAbility(const std::array<int8_t, 64>& board, Units
             units[h.square].curses |= h.curse;
             if (dmg > 0 || fresh) out.push_back({h.square, 0, 0, dmg, fresh});
         }
-        units[s].readyAt2 = abilityReadyAt(ply, 1);
+        units[s].readyAt2 = abilityReadyAt(ply, 1, units[s].mods.cooldownCut);
         return out;
     }
     auto heal = [&](int t, int percent) {
@@ -556,7 +609,7 @@ std::vector<AbilityEffect> useAbility(const std::array<int8_t, 64>& board, Units
         case 6: heal(s, 30); break;
         default: return out;
     }
-    units[s].readyAt = abilityReadyAt(ply);
+    units[s].readyAt = abilityReadyAt(ply, 0, units[s].mods.cooldownCut);
     return out;
 }
 

@@ -1,5 +1,6 @@
 #include "game/game.hpp"
 
+#include <algorithm>
 #include <sstream>
 
 namespace game {
@@ -43,14 +44,71 @@ void Game::reset(bool battleGame, uint32_t seedBase) {
     moves_.clear();
     tokens_.clear();
     unitHistory_.clear();
+    tallyHistory_.clear();
+    fallen_.clear();
+    kills_ = 0;
+    rules_ = {};
     units_.fill({});
     pending_.reset();
     pendingCmds_.clear();
     claimed_ = false;
+    rogue_ = deadlock_ = passPending_ = false;
     refresh();
 }
 
+void Game::resetRogue(const Position& start, uint32_t seedBase) { resetRogue(start, battle::Units{}, RogueRules{}, seedBase); }
+
+void Game::resetRogue(const Position& start, const battle::Units& units, const RogueRules& rules, uint32_t seedBase) {
+    const Position given = start;  // the arguments may be our own stored copies
+    const battle::Units givenUnits = units;
+    const RogueRules givenRules = rules;
+    reset(true, seedBase);
+    pos_ = given;
+    pos_.castling = 0;
+    pos_.ep = -1;
+    pos_.noCheck = true;
+    pos_.earlyPromoWhite = givenRules.fieldPromotion;
+    rogueStart_ = pos_;
+    rogueUnits_ = units_ = givenUnits;
+    rules_ = givenRules;
+    rogue_ = true;
+    refresh();
+}
+
+int Game::piecesOf(int side) const {
+    int n = 0;
+    for (int8_t p : pos_.sq) n += p != EMPTY && sideOf(p) == side;
+    return n;
+}
+
 void Game::refresh() {
+    if (rogue_) {
+        deadlock_ = false;
+        legal_ = pos_.pseudoLegalMoves();
+        status_ = Status::Playing;
+        kingDead_ = false;
+        reps_ = 1;
+        if (piecesOf(White) == 0 || piecesOf(Black) == 0) {
+            legal_.clear();
+            return;
+        }
+        if (!legal_.empty()) return;
+        Position other = pos_;
+        other.side = pos_.side == White ? Black : White;
+        other.ep = -1;
+        if (other.pseudoLegalMoves().empty()) {  // checked before passing, so a pass can't loop
+            deadlock_ = true;
+            return;
+        }
+        Move marker;
+        marker.from = marker.to = 0;
+        marker.flags = kPassFlag;
+        record(marker, "--");
+        passPending_ = true;
+        pos_ = other;
+        refresh();
+        return;
+    }
     legal_ = battleGame_ ? pos_.pseudoLegalMoves() : pos_.legalMoves();
     const bool check = pos_.inCheck(pos_.side);
     // In a battle game an attacked king can still fight, so no position is checkmate.
@@ -66,16 +124,23 @@ void Game::refresh() {
 }
 
 bool Game::over() const {
+    if (rogue_) return deadlock_ || piecesOf(White) == 0 || piecesOf(Black) == 0;
     return kingDead_ || status_ == Status::Checkmate || status_ == Status::Stalemate || status_ == Status::Repetition;
 }
 
 int Game::winner() const {
+    if (rogue_) {
+        if (!over()) return -1;
+        const int w = piecesOf(White), b = piecesOf(Black);
+        return b > w ? Black : White;  // ties (a deadlock) go to the player
+    }
     if (kingDead_) return pos_.kingSquare(White) < 0 ? Black : White;
     if (status_ == Status::Checkmate) return pos_.side == White ? Black : White;
     return -1;
 }
 
-int Game::hpAt(int s) const { return battle::maxHp(typeOf(pos_.sq[s])) - units_[s].dmg; }
+int Game::maxHpAt(int s) const { return battle::maxHp(typeOf(pos_.sq[s]), units_[s].mods); }
+int Game::hpAt(int s) const { return maxHpAt(s) - units_[s].dmg; }
 
 Move Game::find(const std::string& uci) const {
     for (const Move& m : legal_)
@@ -84,8 +149,10 @@ Move Game::find(const std::string& uci) const {
 }
 
 void Game::record(const Move& m, const std::string& token) {
+    passPending_ = false;
     history_.push_back(pos_);
     unitHistory_.push_back(units_);
+    tallyHistory_.push_back({fallen_.size(), kills_});
     moves_.push_back(m);
     tokens_.push_back(token);
 }
@@ -96,10 +163,18 @@ void Game::advance(const Move& m) {
     refresh();
 }
 
-// Battle state travels with the piece; a captured piece's is dropped, a promoted pawn starts fresh.
+// A piece on s (still on the board) is leaving it for good.
+void Game::tallyRemoved(int s) {
+    if (sideOf(pos_.sq[s]) == Black) ++kills_;
+    else if (units_[s].id >= 0) fallen_.push_back(units_[s].id);
+}
+
+// Battle state travels with the piece; a captured piece's is dropped, a promoted pawn starts fresh
+// (except in a roguelike stage, where it is the same owned piece).
 void Game::carryDamage(const Move& m) {
+    if (m.flags & CAPTURE) tallyRemoved(capturedSquare(m));
     units_[capturedSquare(m)] = {};
-    units_[m.to] = m.promo != EMPTY ? battle::Unit{} : units_[m.from];
+    units_[m.to] = m.promo != EMPTY && !rogue_ ? battle::Unit{} : units_[m.from];
     if (m.to != m.from) units_[m.from] = {};
     if (m.flags & CASTLE) {
         const int rank = rankOf(m.from) * 8;
@@ -138,7 +213,18 @@ std::vector<battle::AbilityEffect> Game::useAbility(int s, int which) {
 const battle::Battle& Game::begin(const Move& m) {
     const int cap = capturedSquare(m);
     const int8_t a = pos_.sq[m.from];
-    pending_.emplace(typeOf(a), a > 0, hpAt(m.from), typeOf(pos_.sq[cap]), hpAt(cap), battleSeed(seedBase_, ply()));
+    battle::Mods mods[2] = {units_[m.from].mods, units_[cap].mods};
+    const int squares[2] = {m.from, cap};
+    int whitePieces = 0;
+    for (int8_t p : pos_.sq) whitePieces += p > 0;
+    for (int i = 0; i < 2; ++i) {
+        mods[i].phoenix = mods[i].phoenix && !units_[squares[i]].phoenixUsed;
+        if (rules_.lastStand && whitePieces == 1 && pos_.sq[squares[i]] > 0) {
+            mods[i].atkPct += 50;
+            mods[i].defPct += 50;
+        }
+    }
+    pending_.emplace(typeOf(a), a > 0, hpAt(m.from), typeOf(pos_.sq[cap]), hpAt(cap), battleSeed(seedBase_, ply()), mods[0], mods[1]);
     pendingMove_ = m;
     pendingCmds_.clear();
     // Buffs and curses from abilities used on the board.
@@ -163,7 +249,9 @@ void Game::finishBattle() {
     const battle::Battle& f = *pending_;
     const Move m = pendingMove_;
     const bool attackerWon = f.winner() == 0;
-    const int left = f.fighter(f.winner()).hp, type = f.fighter(f.winner()).type;
+    const int left = f.fighter(f.winner()).hp;
+    const bool whiteWon = f.fighter(f.winner()).white;
+    const bool phoenixSpent = f.phoenixUsed(f.winner());
     const std::string token = toUci(m) + ":" + pendingCmds_;
     pending_.reset();
     pendingCmds_.clear();
@@ -171,12 +259,16 @@ void Game::finishBattle() {
     const int cap = capturedSquare(m);
     units_[m.from].buffs = units_[m.from].curses = 0;  // a battle uses up both pieces' buffs and curses
     units_[cap].buffs = units_[cap].curses = 0;
+    const int winnerSq = attackerWon ? m.from : cap;
+    units_[winnerSq].dmg = maxHpAt(winnerSq) - left;
+    units_[winnerSq].phoenixUsed = units_[winnerSq].phoenixUsed || phoenixSpent;
+    if (rules_.bloodlust && whiteWon)
+        units_[winnerSq].dmg = std::max(0, units_[winnerSq].dmg - maxHpAt(winnerSq) * 30 / 100);
     if (attackerWon) {
-        units_[m.from].dmg = battle::maxHp(type) - left;
         advance(m);
         return;
     }
-    units_[cap].dmg = battle::maxHp(type) - left;
+    tallyRemoved(m.from);
     units_[m.from] = {};
     pos_ = repelled(pos_, m);
     refresh();
@@ -185,12 +277,20 @@ void Game::finishBattle() {
 void Game::undo() {
     if (pending_ || moves_.empty()) return;
     claimed_ = false;
-    pos_ = history_.back();
-    history_.pop_back();
-    units_ = unitHistory_.back();
-    unitHistory_.pop_back();
-    moves_.pop_back();
-    tokens_.pop_back();
+    bool wasPass;
+    do {  // a forced pass is not a turn of its own: undoing it also takes back the move that caused it
+        wasPass = isPass(moves_.back());
+        pos_ = history_.back();
+        history_.pop_back();
+        units_ = unitHistory_.back();
+        unitHistory_.pop_back();
+        fallen_.resize(tallyHistory_.back().first);
+        kills_ = tallyHistory_.back().second;
+        tallyHistory_.pop_back();
+        moves_.pop_back();
+        tokens_.pop_back();
+    } while (wasPass && !moves_.empty());
+    passPending_ = false;
     refresh();
 }
 
@@ -212,6 +312,7 @@ bool Game::claimRepetition() {
 int Game::actions() const {
     int n = static_cast<int>(tokens_.size()) + claimed_;
     for (const std::string& t : tokens_) {
+        if (t == "--") --n;  // passes are automatic, never an action by a player
         const size_t colon = t.find(':');
         if (colon != std::string::npos) n += static_cast<int>(t.size() - colon - 1);
     }
@@ -227,6 +328,12 @@ int Game::actor() const {
 std::string Game::lastToken() const { return tokens_.empty() ? "" : tokens_.back(); }
 
 bool Game::applyToken(const std::string& t, const std::function<bool()>& allowed) {
+    if (t == "--") {  // the pass was already made automatically when the previous turn was applied
+        if (!passPending_) return false;
+        passPending_ = false;
+        return true;
+    }
+    if (passPending_) return false;
     if (pending_ || over()) return false;  // a battle still in progress (or the game's end) must be last
     if (t == "=") return allowed() && claimRepetition();
     if (!allowed()) return false;
@@ -266,7 +373,8 @@ bool Game::applyToken(const std::string& t, const std::function<bool()>& allowed
 }
 
 bool Game::replay(const std::string& tokens, int from, int side) {
-    reset(battleGame_, seedBase_);
+    if (rogue_) resetRogue(rogueStart_, rogueUnits_, rules_, seedBase_);
+    else reset(battleGame_, seedBase_);
     int n = 0;
     const auto allowed = [&] { return n++ < from || side < 0 || actor() == side; };
     std::istringstream in(tokens);

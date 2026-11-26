@@ -31,9 +31,14 @@ std::vector<Button> App::menuButtons() const {
     toggle.x -= w / 2 + gap / 2;
     toggle.width = 2 * w + gap;
     b.push_back({toggle, battleMode_ ? "Battle mode: ON" : "Battle mode: off", kBattleToggle});
+    const float rw = fminf(180, (GetScreenWidth() - 32 - gap) / 2);  // "Continue run" needs more than a mode button
+    const int rogueButtons = savedRun_ ? 2 : 1;
+    auto rogueRow = [&](int i) { return Rectangle{cx - (rogueButtons * rw + (rogueButtons - 1) * gap) / 2 + i * (rw + gap), cy + 162, rw, h}; };
+    b.push_back({rogueRow(0), "Roguelike", kRogue});
+    if (savedRun_) b.push_back({rogueRow(1), "Continue run", kContinueRun});
     if (net::available()) {
-        b.push_back({row(0, 2, cy + 200), "Create room", kCreateRoom});
-        b.push_back({row(1, 2, cy + 200), "Join room", kJoinRoom});
+        b.push_back({row(0, 2, cy + 250), "Create room", kCreateRoom});
+        b.push_back({row(1, 2, cy + 250), "Join room", kJoinRoom});
     }
     return b;
 }
@@ -47,7 +52,10 @@ void App::updateCodeInput() {
     for (int c = GetCharPressed(); c; c = GetCharPressed())
         if (c < 128 && std::isalnum(c) && codeInput_.size() < kCodeLength)
             codeInput_ += static_cast<char>(std::toupper(c));
-    if (IsKeyPressed(KEY_ENTER) && codeInput_.size() == kCodeLength) openRoom(codeInput_);
+    if (IsKeyPressed(KEY_ENTER) && codeInput_.size() == kCodeLength) {
+        leaveRogue();
+        openRoom(codeInput_);
+    }
 }
 
 void App::updateMenu() {
@@ -64,7 +72,12 @@ void App::updateMenu() {
         if (!CheckCollisionPointRec(cursorPosition(), b.rect)) continue;
         if (b.id <= kLevelHard) level_ = b.id;
         else if (b.id == kBattleToggle) battleMode_ = !battleMode_;
-        else if (b.id == kCreateRoom) createRoom();
+        else if (b.id == kRogue) startRun();
+        else if (b.id == kContinueRun) continueRun();
+        else if (b.id == kCreateRoom) {
+            leaveRogue();
+            createRoom();
+        }
         else if (b.id == kJoinRoom) {
             typingCode_ = true;
             codeInput_.clear();
@@ -87,6 +100,7 @@ Rectangle App::abilityButton(int which) const {
 
 std::vector<Button> App::endButtons() const {
     const float cx = GetScreenWidth() / 2.0f, y = GetScreenHeight() / 2.0f + 150, w = 160, h = 48, gap = 16;
+    if (game_.rogue()) return {{{cx - w / 2, y, w, h}, game_.winner() == White ? "Continue" : "Summary", kRogueNext}};
     // Online games can't restart in place (newGame leaves the room), so they only offer the menu.
     if (online_) return {{{cx - w / 2, y, w, h}, "Menu", kToMenu}};
     return {{{cx - w - gap / 2, y, w, h}, "Rematch", kRematch}, {{cx + gap / 2, y, w, h}, "Menu", kToMenu}};
@@ -110,6 +124,10 @@ std::array<App::SideStats, 2> App::gameStats() const {
     for (int8_t p : pos().sq)
         if (p != EMPTY) ++left[sideOf(p)];
     for (int c = 0; c < 2; ++c) st[c].piecesLost = 16 - left[c];
+    if (game_.rogue()) {  // a stage starts with any number of pieces, so count the removals instead
+        st[White].piecesLost = static_cast<int>(game_.fallen().size());
+        st[Black].piecesLost = game_.kills();
+    }
     return st;
 }
 
@@ -139,7 +157,7 @@ void App::drawActionPanel() {
     const Rectangle r = panelRect();
     const int x = static_cast<int>(r.x), y = static_cast<int>(r.y);
     const int8_t p = pos().sq[selected_];
-    const int type = typeOf(p), max = battle::maxHp(type);
+    const int type = typeOf(p), max = game_.maxHpAt(selected_);
     DrawRectangleRounded(r, 0.12f, 6, kPanel);
     DrawRectangleRoundedLinesEx(r, 0.12f, 6, 2, kPanelEdge);
     DrawText(TextFormat("%s %s", p > 0 ? "White" : "Black", battle::statsOf(type).name), x + 12, y + 10, 22, kSelect);
@@ -186,7 +204,8 @@ void App::drawEndScreen() {
     while (size > 40 && MeasureText(title, size) > W - 32) size -= 8;
     DrawText(title, cx - MeasureText(title, size) / 2 + 4, top + 4, size, Fade(BLACK, 0.6f * k));
     centered(title, top, size, personal && !victory ? kCheck : kSelect);
-    const char* reason = game_.kingDead() ? TextFormat("The %s king has fallen in battle", won == White ? "black" : "white")
+    const char* reason = game_.rogue() ? (won == White ? TextFormat("Stage cleared  +%d gold", stageGold_) : "Your army has fallen")
+                         : game_.kingDead() ? TextFormat("The %s king has fallen in battle", won == White ? "black" : "white")
                                    : TextFormat("Checkmate - %s wins", won == White ? "White" : "Black");
     centered(reason, top + size + 10, 24, RAYWHITE);
 
@@ -224,7 +243,7 @@ void App::drawEndScreen() {
         DrawText(b.label, static_cast<int>(b.rect.x + (b.rect.width - MeasureText(b.label, 22)) / 2),
                  static_cast<int>(b.rect.y + 13), 22, Fade(RAYWHITE, k));
     }
-    if (!online_) centered("U undo the last move", static_cast<int>(endButtons()[0].rect.y) + 64, 16, Fade(RAYWHITE, 0.45f));
+    if (!online_ && !game_.rogue()) centered("U undo the last move", static_cast<int>(endButtons()[0].rect.y) + 64, 16, Fade(RAYWHITE, 0.45f));
 }
 
 void App::drawHud() {
@@ -232,7 +251,10 @@ void App::drawHud() {
     const char* winner = pos().side == White ? "Black" : "White";
     const char* text = nullptr;
     Color color = RAYWHITE;
-    if (game_.kingDead()) {
+    if (game_.rogue() && game_.over()) {
+        text = game_.winner() == White ? "Stage cleared" : "Your army has fallen";
+        color = kSelect;
+    } else if (game_.kingDead()) {
         const char* fallen = pos().kingSquare(White) < 0 ? "White" : "Black";
         text = TextFormat("The %s king has fallen - %s wins", fallen, fallen[0] == 'W' ? "Black" : "White");
         color = kSelect;
@@ -258,7 +280,8 @@ void App::drawHud() {
                                                                            : "waiting for opponent")
                                 : TextFormat("Move %d   hotseat", moveNo);
     if (game_.battleGame()) sub = TextFormat("%s   BATTLE MODE", sub);
-    DrawText(sub, 24, 62, 18, Fade(RAYWHITE, 0.6f));
+    if (game_.rogue()) drawRogueHud();
+    else DrawText(sub, 24, 62, 18, Fade(RAYWHITE, 0.6f));
     if (online_ && !netError_.empty())
         DrawText(TextFormat("Network error: %s", netError_.c_str()), 24, 86, 18, kCheck);
     if (promoTo_ >= 0)
@@ -266,8 +289,9 @@ void App::drawHud() {
     else if (canClaimDraw())
         DrawText("Threefold repetition - press D to claim a draw", 12, GetScreenHeight() - 56, 18, kSelect);
 
-    const char* help = TextFormat("LMB select/move   %sRMB drag orbit   Wheel zoom   %sR new game   F flip   A auto-rotate [%s]",
-                                  game_.battleGame() ? "E ability  Q strike   " : "", online_ ? "" : "U undo   ", autoRotate_ ? "on" : "off");
+    const char* help = TextFormat("LMB select/move   %sRMB drag orbit   Wheel zoom   %s%s   F flip   A auto-rotate [%s]",
+                                  game_.battleGame() ? "E ability  Q strike   " : "", online_ || game_.rogue() ? "" : "U undo   ",
+                                  game_.rogue() ? "Esc menu" : "R new game", autoRotate_ ? "on" : "off");
     DrawText(help, 12, GetScreenHeight() - 28, 16, Fade(RAYWHITE, 0.55f));
 }
 

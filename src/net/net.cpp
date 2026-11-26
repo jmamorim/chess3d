@@ -76,6 +76,39 @@ void save(const std::string& key, const std::string& value) { call("save", key +
 
 }  // namespace net
 #else
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+fs::path dataDir() {
+#ifdef _WIN32
+    const char* appData = std::getenv("APPDATA");
+    return appData && *appData ? fs::path(appData) / "chess3d" : fs::path();
+#else
+    const char* xdg = std::getenv("XDG_DATA_HOME");
+    if (xdg && *xdg) return fs::path(xdg) / "chess3d";
+    const char* home = std::getenv("HOME");
+    return home && *home ? fs::path(home) / ".local" / "share" / "chess3d" : fs::path();
+#endif
+}
+
+// Keys look like "chess3d:rogue"; ':' is not allowed in Windows file names.
+fs::path keyPath(const std::string& key) {
+    const fs::path dir = dataDir();
+    if (dir.empty()) return {};
+    std::string name = key;
+    for (char& c : name)
+        if (c == ':' || c == '/' || c == '\\') c = '_';
+    return dir / name;
+}
+
+}  // namespace
+
 namespace net {
 
 bool available() { return false; }
@@ -88,8 +121,25 @@ bool poll(std::string&) { return false; }
 std::string urlCode() { return {}; }
 void setUrlCode(const std::string&) {}
 void copyLink() {}
-std::string load(const std::string&) { return {}; }
-void save(const std::string&, const std::string&) {}
+
+// Persistence failures are silent: a game without saves is still a game.
+std::string load(const std::string& key) {
+    const fs::path path = keyPath(key);
+    if (path.empty()) return {};
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return in ? out.str() : std::string();
+}
+
+void save(const std::string& key, const std::string& value) {
+    const fs::path path = keyPath(key);
+    if (path.empty()) return;
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << value;
+}
 
 }  // namespace net
 #endif

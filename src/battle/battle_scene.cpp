@@ -347,7 +347,7 @@ void App::drawBattle() {
         if (b.introT < kBattleIntroSeconds * 0.7f) break;  // still sliding in
         if (fight().over() && b.next >= b.queue.size() && fight().winner() != i) continue;  // sinking out
         const Vector2 p = GetWorldToScreen({anchor[i].x, anchor[i].y + pieceTop(f.type) * kFighterScale + 0.2f, anchor[i].z}, cam);
-        const int max = battle::maxHp(f.type);
+        const int max = f.maxHp;
         const bool active = !fight().over() && fight().turn() == i && b.next >= b.queue.size();
         const std::string name = fighterName(i);
         const float w = 180, x = p.x - w / 2;

@@ -68,6 +68,25 @@ int main() {
     expect(has(hunt.pseudoLegalMoves(), 4, 12) && !has(hunt.legalMoves(), 4, 12), "pseudo-legal moves may walk into check");
     expect(has(hunt.pseudoLegalMoves(), 7, 63), "pseudo-legal moves may capture the king");
 
+    // Field Promotion: white pawns promote one rank early; black and the default are untouched.
+    {
+        Position early;
+        early.sq.fill(EMPTY);
+        early.sq[40] = PAWN;
+        early.sq[16] = -PAWN;
+        early.noCheck = true;
+        const auto promos = [](const Position& p, int from, int to) {
+            int n = 0;
+            for (const Move& m : p.pseudoLegalMoves()) n += m.from == from && m.to == to && m.promo != EMPTY;
+            return n;
+        };
+        expect(promos(early, 40, 48) == 0, "default: no promotion on rank 7");
+        early.earlyPromoWhite = true;
+        expect(promos(early, 40, 48) == 4, "early promotion: a white pawn reaching rank 7 promotes");
+        early.side = Black;
+        expect(promos(early, 16, 8) == 0, "early promotion is white only");
+    }
+
     std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

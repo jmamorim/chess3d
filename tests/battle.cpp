@@ -403,5 +403,119 @@ int main() {
         expect(ticks > 0 && ticksUntagged, "Tick events carry -1");
     }
 
+    // Mods. Red if a zero Mods changes any event or random draw, or if a mod is ignored.
+    {
+        const auto same = [](const Event& a, const Event& b) {
+            return a.kind == b.kind && a.actor == b.actor && a.target == b.target && a.amount == b.amount && a.crit == b.crit &&
+                   a.hp[0] == b.hp[0] && a.hp[1] == b.hp[1] && a.text == b.text && a.move == b.move &&
+                   (a.tag == b.tag || (a.tag && b.tag && std::string(a.tag) == b.tag));
+        };
+        bool identical = true;
+        for (uint32_t seed = 0; seed < 8; ++seed)
+            for (int a = chess::PAWN; a <= chess::KING; ++a) {
+                Battle plain(a, false, maxHp(a), chess::QUEEN, 95, seed), zero(a, false, maxHp(a), chess::QUEEN, 95, seed, Mods{}, Mods{});
+                for (int t = 0; t < 200 && !plain.over() && !zero.over(); ++t) {
+                    const auto x = plain.act(plain.aiChoice()), y = zero.act(zero.aiChoice());
+                    identical = identical && x.size() == y.size();
+                    for (size_t k = 0; k < x.size() && k < y.size(); ++k) identical = identical && same(x[k], y[k]);
+                }
+                identical = identical && plain.over() == zero.over();
+            }
+        expect(identical, "zero Mods give the event stream of the no-Mods constructor");
+
+        // First attack that lands (same seed => same rolls), with and without a mod.
+        const auto firstHit = [](const Mods& am, const Mods& dm, uint32_t seed, Battle*& keep) {
+            keep = new Battle(chess::QUEEN, true, 40, chess::ROOK, 80, seed, am, dm);
+            int dmg = 0;
+            for (const Event& e : keep->act(Command::Attack))
+                if (e.kind == Event::Hit && e.target == 1) dmg = e.amount;
+            return dmg;
+        };
+        uint32_t seed = 0;
+        Battle* b = nullptr;
+        for (; seed < 100; ++seed) {
+            const int d = firstHit({}, {}, seed, b);
+            delete b;
+            if (d > 0) break;
+        }
+        Mods atk;
+        atk.atk = 20;
+        const int base = firstHit({}, {}, seed, b);
+        delete b;
+        const int boosted = firstHit(atk, {}, seed, b);
+        delete b;
+        expect(base > 0 && boosted > base, "atk mod raises damage");
+        Mods tough;
+        tough.def = 20;
+        const int armoured = firstHit({}, tough, seed, b);
+        delete b;
+        expect(armoured < base, "def mod lowers damage taken");
+        Mods pct;
+        pct.atkPct = 100;
+        const int doubled = firstHit(pct, {}, seed, b);
+        delete b;
+        expect(doubled > base, "atkPct raises damage");
+
+        Mods drain;
+        drain.lifestealPct = 100;
+        firstHit(drain, {}, seed, b);
+        expect(b->fighter(0).hp > 40, "lifesteal heals the attacker");
+        delete b;
+
+        Mods thorn;
+        thorn.thornsPct = 50;
+        firstHit({}, thorn, seed, b);
+        expect(b->fighter(0).hp < 40, "thorns hurt the attacker");
+        delete b;
+
+        Mods burn;
+        burn.burnChancePct = 100;
+        bool alwaysBurns = true;
+        for (uint32_t s = 0; s < 30; ++s) {
+            const int d = firstHit(burn, {}, s, b);
+            if (d > 0 && b->fighter(1).hp > 0 && b->fighter(1).status[kBurn] <= 0) alwaysBurns = false;
+            delete b;
+        }
+        expect(alwaysBurns, "burn chance 100 always burns on a landed hit");
+        Mods noBurn;
+        firstHit(noBurn, {}, seed, b);
+        expect(b->fighter(1).status[kBurn] == 0, "no burn without the mod");
+        delete b;
+
+        // Phoenix: the lethal blow leaves 1 HP once, then the next one kills.
+        Mods ph;
+        ph.phoenix = true;
+        bool saved = false, diedAfter = false;
+        for (uint32_t s = 0; s < 30 && !saved; ++s) {
+            Battle p(chess::QUEEN, true, 95, chess::PAWN, 1, s, {}, ph);
+            const auto evs = p.act(Command::Attack);
+            if (!hasTag(evs, "PHOENIX", 1)) continue;
+            saved = p.fighter(1).hp == 1 && !p.over() && p.phoenixUsed(1) && !p.phoenixUsed(0);
+            p.act(Command::Guard);
+            for (int i = 0; i < 20 && !p.over(); ++i) {
+                p.act(Command::Attack);
+                if (!p.over()) p.act(Command::Guard);
+            }
+            diedAfter = p.over() && p.winner() == 0;
+        }
+        expect(saved && diedAfter, "phoenix leaves 1 HP once, then the fighter can die");
+        Battle gone(chess::QUEEN, true, 95, chess::PAWN, 1, 3, {}, Mods{});
+        expect(!gone.phoenixUsed(1), "phoenixUsed is false without the mod");
+
+        Mods start;
+        start.startGuard = true;
+        start.startCharge = 150;
+        start.startEmpowered = true;
+        Battle sb(chess::PAWN, true, 40, chess::PAWN, 40, 1, start, {});
+        expect(sb.fighter(0).guard == 1 && sb.fighter(0).empowered && sb.fighter(0).charge == kUltimateCharge, "start guard, charge (clamped) and empowered");
+        expect(sb.fighter(1).guard == 0 && !sb.fighter(1).empowered && sb.fighter(1).charge == 0, "start effects apply only to the side with the mod");
+
+        Mods helm;
+        helm.hpPct = 25;
+        expect(maxHp(chess::PAWN, helm) == 50 && maxHp(chess::PAWN) == 40, "maxHp with hpPct");
+        Battle hb(chess::PAWN, true, 999, chess::PAWN, 999, 1, helm, {});
+        expect(hb.fighter(0).maxHp == 50 && hb.fighter(0).hp == 50 && hb.fighter(1).hp == 40, "Battle clamps HP to the modded max");
+    }
+
     return failures == 0 ? 0 : 1;
 }

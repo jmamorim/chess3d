@@ -1,6 +1,6 @@
 // The App class: all application state and the declarations of its members. The members are defined
-// by topic: app/app.cpp (game flow, update), net/online.cpp, battle/battle_scene.cpp, ui/hud.cpp and
-// render/board_view.cpp.
+// by topic: app/app.cpp (game flow, update), net/online.cpp, battle/battle_scene.cpp, ui/hud.cpp,
+// render/board_view.cpp and rogue/rogue_screens.cpp (the roguelike run around a stage).
 #pragma once
 #include <raylib.h>
 
@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "game/game.hpp"
 #include "render/fx.hpp"
 #include "render/pieces.hpp"
+#include "rogue/run.hpp"
 
 using namespace chess;
 
@@ -28,7 +30,7 @@ struct Level {
 };
 inline constexpr Level kLevels[3] = {{"Easy", {2, 300, 80}}, {"Medium", {4, 600, 45}}, {"Hard", {64, 1500}}};
 
-enum MenuId { kLevelEasy, kLevelMedium, kLevelHard, kHotseat, kPlayWhite, kPlayBlack, kPlayRandom, kCreateRoom, kJoinRoom, kBattleToggle };
+enum MenuId { kLevelEasy, kLevelMedium, kLevelHard, kHotseat, kPlayWhite, kPlayBlack, kPlayRandom, kCreateRoom, kJoinRoom, kBattleToggle, kRogue, kContinueRun };
 inline constexpr int kCodeLength = 4;
 struct Button {
     Rectangle rect;
@@ -152,6 +154,29 @@ private:
     bool typingCode_ = false;
     std::string codeInput_;
 
+    // ---- Roguelike run (rogue_screens.cpp). The stage itself is an ordinary game_ in rogue mode. ----
+    enum class RogueScreen { None, Deploy, Stage, Shop, Summary };
+    enum class Hit { Blocker, Title, Start, Bench, Stash, MoveItem, PieceOffer, ItemOffer, RelicOffer, Roster, Sell, Reroll, Continue, MainMenu };
+    struct RogueHit {
+        Rectangle rect;
+        Hit what;
+        int index;  // slot, offer or section number, or a piece id (Roster, Sell)
+    };
+    std::optional<rogue::Run> run_;
+    RogueScreen rogueScreen_ = RogueScreen::None;
+    std::vector<rogue::WaveUnit> wave_;
+    bool savedRun_ = false;  // a continuable save exists
+    rogue::BestRun best_;
+    bool newBest_ = false;
+    int pickedPiece_ = -1, pickedItem_ = -1, moveItemFrom_ = -1;  // deploy: piece id, stash index, piece id
+    int potionOffer_ = -1;                                         // shop: potion waiting for a target
+    float shopScroll_ = 0;
+    std::string notice_, passNotice_;
+    float noticeT_ = 0, passNoticeT_ = 0;
+    size_t passesSeen_ = 0;
+    bool stageResolved_ = false;
+    int stageGold_ = 0;
+
     Shader shader_{};
     int viewPosLoc_ = -1;
     Material material_{};
@@ -161,7 +186,7 @@ private:
 
     static constexpr float kEndFadeSeconds = 0.6f;
 
-    enum EndId { kRematch, kToMenu };
+    enum EndId { kRematch, kToMenu, kRogueNext };
 
     struct SideStats {
         int battlesWon = 0, piecesLost = 0, abilities = 0;
@@ -198,6 +223,8 @@ private:
     bool panelOpen() const { return game_.battleGame() && selected_ >= 0 && promoTo_ < 0 && !gameOver() && !inputLocked(); }
 
     // game_.winner() is the side that won, or -1 while the game goes on or after a draw.
+    bool onRogueScreen() const { return rogueScreen_ != RogueScreen::None && rogueScreen_ != RogueScreen::Stage; }
+
     bool endScreen() const { return game_.winner() >= 0 && !battle_ && animT_ >= 1 && !menuOpen_; }
 
     bool aiFighter(int i) const { return vsAi_ && (fight().fighter(i).white ? White : Black) != human_; }
@@ -223,6 +250,33 @@ private:
     void updateAi();
     void update(float dt);
     void draw();
+
+    // ---- defined in rogue_screens.cpp ----
+    void refreshSavedRun();
+    void saveRun(rogue::SavePhase phase);
+    void startRun();
+    void continueRun();
+    void leaveRogue();
+    void enterDeploy();
+    void enterShop();
+    void startStage();
+    void watchStage(float dt);
+    void resolveStage();
+    void endRun();
+    void notify(const std::string& text);
+    void updateRogueScreen(float dt);
+    void updateDeploy();
+    Camera3D deployCamera() const;
+    void updateShop(float dt);
+    std::vector<RogueHit> deployHits() const;
+    std::vector<RogueHit> shopHits(float& contentH, float& rosterY) const;
+    float drawRelicBadges(float x, float y, float w) const;
+    std::vector<std::string> pieceLines(int pieceId) const;
+    void drawRogueScreen();
+    void drawDeploy();
+    void drawShop();
+    void drawSummary();
+    void drawRogueHud();
 
     // ---- defined in online.cpp ----
     void sendTurn(int ply, const std::string& token);

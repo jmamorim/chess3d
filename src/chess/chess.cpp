@@ -85,6 +85,7 @@ int Position::kingSquare(Side c) const {
 }
 
 bool Position::inCheck(Side c) const {
+    if (noCheck) return false;
     int k = kingSquare(c);
     return k >= 0 && attacked(k, c == White ? Black : White);
 }
@@ -107,7 +108,7 @@ void Position::pseudoMoves(std::vector<Move>& out) const {
                 const int startRank = side == White ? 1 : 6;
                 const int lastRank = side == White ? 7 : 0;
                 auto pawnTo = [&](int to, uint8_t flags) {
-                    if (rankOf(to) == lastRank) {
+                    if (rankOf(to) == lastRank || (earlyPromoWhite && side == White && rankOf(to) == 6)) {
                         for (int8_t pr : {QUEEN, ROOK, BISHOP, KNIGHT}) add(s, to, flags, pr);
                     } else {
                         add(s, to, flags);
@@ -157,6 +158,7 @@ void Position::pseudoMoves(std::vector<Move>& out) const {
         }
     }
 
+    if (noCheck) return;
     // Castling: king and rook unmoved (rights), path empty, king not passing through check.
     const int home = side == White ? 4 : 60;
     const uint8_t kRight = side == White ? 1 : 4, qRight = side == White ? 2 : 8;
@@ -214,6 +216,7 @@ std::vector<Move> Position::legalMoves() const {
     std::vector<Move> pseudo, legal;
     pseudo.reserve(64);
     pseudoMoves(pseudo);
+    if (noCheck) return pseudo;
     for (const Move& m : pseudo)
         if (!apply(m).inCheck(side)) legal.push_back(m);
     return legal;

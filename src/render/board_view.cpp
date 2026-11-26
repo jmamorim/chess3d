@@ -56,7 +56,7 @@ void App::drawHpBars() {
         Vector3 at = squareCenter(s);
         at.y = 1.5f;
         const Vector2 p = GetWorldToScreen(at, camera_);
-        if (u.dmg > 0) drawHpBar(p.x - 20, p.y, 40, 6, hpAt(s), battle::maxHp(typeOf(pos().sq[s])));
+        if (u.dmg > 0) drawHpBar(p.x - 20, p.y, 40, 6, hpAt(s), game_.maxHpAt(s));
         const std::string tags = buffTags(u.buffs);
         if (!tags.empty())
             DrawText(tags.c_str(), static_cast<int>(p.x) - MeasureText(tags.c_str(), 12) / 2, static_cast<int>(p.y) - 15, 12, SKYBLUE);
@@ -87,9 +87,18 @@ Matrix App::box(Vector3 size, Vector3 at) {
 
 Color App::squareColor(int s) const {
     Color c = (fileOf(s) + rankOf(s)) % 2 == 0 ? kDarkSquare : kLightSquare;
+    if (rogueScreen_ == RogueScreen::Deploy) {
+        // Your two back rows are where pieces go; the enemy wave stands on the far two.
+        if (s < 16) c = mix(c, kTarget, pickedPiece_ >= 0 ? 0.55f : 0.3f);
+        else if (s >= 48) c = mix(c, kCheck, 0.2f);
+        const rogue::OwnedPiece* picked = pickedPiece_ >= 0 ? rogue::findPiece(*run_, pickedPiece_) : nullptr;
+        if (picked && picked->square == s) c = mix(c, kSelect, 0.6f);
+        if (s == hovered_) c = mix(c, WHITE, 0.25f);
+        return c;
+    }
     if (!game_.moves().empty() && (s == game_.moves().back().from || s == game_.moves().back().to)) c = mix(c, kLastMove, 0.45f);
     if (s == selected_ || s == promoTo_) c = mix(c, kSelect, 0.6f);
-    if ((game_.status() == Status::Check || game_.status() == Status::Checkmate) && s == pos().kingSquare(pos().side))
+    if (!game_.rogue() && (game_.status() == Status::Check || game_.status() == Status::Checkmate) && s == pos().kingSquare(pos().side))
         c = mix(c, kCheck, 0.65f);
     if (s == hovered_ && (ownPiece(s) || isTarget(s))) c = mix(c, WHITE, 0.25f);
     return c;

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,9 @@ namespace game {
 // An ability turn is kept in moves() as from == to with this flag.
 constexpr uint8_t kAbilityFlag = 0x80;
 inline bool isAbility(const chess::Move& m) { return m.flags & kAbilityFlag; }
+// A forced pass (roguelike stages only) is kept in moves() as from == to == 0 with this flag.
+constexpr uint8_t kPassFlag = 0x40;
+inline bool isPass(const chess::Move& m) { return m.flags & kPassFlag; }
 
 // Square of the piece a move captures (differs from `to` for en passant).
 int capturedSquare(const chess::Move& m);
@@ -27,9 +31,21 @@ using Status = chess::Status;
 uint32_t seedFromCode(const std::string& code);  // FNV-1a of the room code
 uint32_t battleSeed(uint32_t base, int ply);
 
+// Roguelike relics that change the stage's rules. They apply to White (the player) only.
+struct RogueRules {
+    bool bloodlust = false;      // a white battle winner heals 30% of its max HP
+    bool lastStand = false;      // a lone white piece fights with +50% ATK and DEF
+    bool fieldPromotion = false; // white pawns promote on rank 7
+};
+
 class Game {
 public:
     void reset(bool battleGame, uint32_t seedBase);
+    // A battle game from an arbitrary position with no check rules or castling; it ends when a side
+    // has no pieces (or neither can move), and a side with no legal move passes.
+    void resetRogue(const chess::Position& start, uint32_t seedBase);
+    // The same with starting units (ids, mods, damage) and relic rules; replay() and rematches rebuild from these.
+    void resetRogue(const chess::Position& start, const battle::Units& units, const RogueRules& rules, uint32_t seedBase);
 
     const chess::Position& pos() const { return pos_; }
     const std::vector<chess::Move>& legal() const { return legal_; }
@@ -37,9 +53,15 @@ public:
     int reps() const { return reps_; }
     bool kingDead() const { return kingDead_; }
     bool battleGame() const { return battleGame_; }
+    bool rogue() const { return rogue_; }
+    bool passed() const { return !moves_.empty() && isPass(moves_.back()); }  // the last ply was a forced pass
     uint32_t seedBase() const { return seedBase_; }
     const battle::Units& units() const { return units_; }
     int hpAt(int s) const;
+    int maxHpAt(int s) const;  // the piece's max HP including its unit mods
+    // Rogue ids (>= 0) of white units removed by capture or a lost battle, in order.
+    const std::vector<int>& fallen() const { return fallen_; }
+    int kills() const { return kills_; }  // black pieces white removed
     const std::vector<chess::Move>& moves() const { return moves_; }
     const std::vector<chess::Position>& history() const { return history_; }  // before each move
     int ply() const { return static_cast<int>(moves_.size()); }
@@ -76,7 +98,9 @@ private:
     void record(const chess::Move& m, const std::string& token);
     void advance(const chess::Move& m);
     void carryDamage(const chess::Move& m);
+    void tallyRemoved(int s);
     bool owns(int s) const;
+    int piecesOf(int side) const;
     bool applyToken(const std::string& t, const std::function<bool()>& allowed);
     int actor() const;  // side making the next action: the fighter on turn, else the side to move
 
@@ -85,6 +109,13 @@ private:
     Status status_ = Status::Playing;
     int reps_ = 1;
     bool kingDead_ = false, battleGame_ = false;
+    bool rogue_ = false, deadlock_ = false, passPending_ = false;
+    chess::Position rogueStart_;  // so replay() can rebuild the same stage
+    battle::Units rogueUnits_{};
+    RogueRules rules_;
+    std::vector<int> fallen_;
+    int kills_ = 0;
+    std::vector<std::pair<size_t, int>> tallyHistory_;  // fallen_.size() and kills_ before each move
     uint32_t seedBase_ = 0;
     battle::Units units_{};
     std::vector<chess::Move> moves_;

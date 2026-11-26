@@ -91,11 +91,15 @@ constexpr int8_t kKingEnd[64] = {
 // Table index for a piece of side `s` on square `sq` (tables are stored rank 8 first).
 int pstIndex(int sq, Side s) { return s == White ? (7 - rankOf(sq)) * 8 + fileOf(sq) : sq; }
 
+// Roguelike kings are ordinary, buyable pieces: they count as material instead of being worth nothing.
+constexpr int kRogueKing = 400;
+int valueOf(const Position& p, int type) { return type == KING && p.noCheck ? kRogueKing : kValue[type]; }
+
 int moveScore(const Position& p, const Move& m) {
     if (m.promo) return 20000 + kValue[m.promo];
     if (m.flags & CAPTURE) {
         const int victim = (m.flags & EN_PASSANT) ? PAWN : typeOf(p.sq[m.to]);
-        return 10000 + kValue[victim] * 10 - kValue[typeOf(p.sq[m.from])] / 10;
+        return 10000 + valueOf(p, victim) * 10 - valueOf(p, typeOf(p.sq[m.from])) / 10;
     }
     return 0;
 }
@@ -120,6 +124,10 @@ int evaluate(const Position& p) {
         const int t = typeOf(v);
         const Side side = sideOf(v);
         const int i = pstIndex(s, side);
+        if (t == KING && p.noCheck) {
+            material += (side == White ? 1 : -1) * kRogueKing;  // no PST: there is no safe corner to hide in
+            continue;
+        }
         if (t == KING) {
             kingMg[side] = kPst[KING][i];
             kingEg[side] = kKingEnd[i];
@@ -237,14 +245,20 @@ void Searcher::enter(const Position& p, int depth, int alpha, int beta, int ply,
         haveResult_ = true;
     };
     if (!quiesce) {
-        if (repeated(path_.back())) return leaf(0);
+        if (!p.noCheck && repeated(path_.back())) return leaf(0);  // stages have no repetition rule
         const bool check = p.inCheck(p.side);
         if (check) ++depth;  // look one ply further when in check, so mates in the line are found
         if (depth <= 0 || ply >= kMaxPly) {
             quiesce = true;
         } else {
             Frame f{p, p.legalMoves(), 0, depth, alpha, beta, ply, false};
-            if (f.moves.empty()) return leaf(check ? -kMate + ply : 0);
+            if (f.moves.empty()) {
+                if (!p.noCheck) return leaf(check ? -kMate + ply : 0);
+                // No pieces left is a loss; otherwise the side just passes.
+                return leaf(std::any_of(p.sq.begin(), p.sq.end(), [&](int8_t v) { return v != EMPTY && sideOf(v) == p.side; })
+                                ? evaluate(p)
+                                : -kMate + ply);
+            }
             order(p, f.moves, ply);
             stack_.push_back(std::move(f));
             return;

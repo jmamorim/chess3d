@@ -17,7 +17,7 @@ FetchContent_Declare(raylib
 FetchContent_MakeAvailable(raylib)
 
 # Chess rules and battle mode have no raylib dependency so they can be tested headless.
-add_library(chess STATIC src/chess/chess.cpp src/ai/ai.cpp src/battle/battle.cpp src/game/game.cpp)
+add_library(chess STATIC src/chess/chess.cpp src/ai/ai.cpp src/battle/battle.cpp src/game/game.cpp src/rogue/run.cpp)
 target_include_directories(chess PUBLIC src)
 
 if(EMSCRIPTEN)
@@ -26,7 +26,8 @@ endif()
 
 add_executable(chess3d src/main.cpp
   src/app/app.cpp src/render/pieces.cpp src/render/board_view.cpp src/ui/hud.cpp
-  src/battle/battle_scene.cpp src/battle/battle_fx.cpp src/render/fx.cpp src/net/net.cpp src/net/online.cpp)
+  src/battle/battle_scene.cpp src/battle/battle_fx.cpp src/render/fx.cpp src/net/net.cpp src/net/online.cpp
+  src/rogue/rogue_screens.cpp)
 target_include_directories(chess3d PRIVATE src)
 target_link_libraries(chess3d PRIVATE chess raylib)
 
@@ -53,4 +54,7 @@ else()
   add_executable(game_test tests/game.cpp)
   target_link_libraries(game_test PRIVATE chess)
   add_test(NAME game COMMAND game_test)
+  add_executable(roguelike_test tests/roguelike.cpp)
+  target_link_libraries(roguelike_test PRIVATE chess)
+  add_test(NAME roguelike COMMAND roguelike_test)
 endif()

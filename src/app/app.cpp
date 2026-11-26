@@ -72,6 +72,7 @@ void App::init() {
     camera_.fovy = 45;
     camera_.projection = CAMERA_PERSPECTIVE;
     reset(false, 0);
+    refreshSavedRun();
     // Opening a room link (…/#CODE) skips the menu and joins or resumes that room.
     const std::string code = net::urlCode();
     if (net::available() && code.size() == kCodeLength) openRoom(code);
@@ -89,6 +90,7 @@ void App::frame() {
 
 void App::newGame(int mode) {
     leaveRoom();
+    leaveRogue();
     lastMode_ = mode;
     vsAi_ = mode != kHotseat;
     human_ = mode == kPlayBlack || (mode == kPlayRandom && GetRandomValue(0, 1)) ? Black : White;
@@ -186,7 +188,7 @@ bool App::inputLocked() const { return aiTurn() || (online_ && (!seated_ || pos(
 // The engine only knows legal chess. In a battle game, attack an exposed king first (with the
 // healthiest attacker), and with no legal move left fall back to any pseudo-legal one, captures first.
 bool App::battleOverride(Move& out) const {
-    if (!game_.battleGame()) return false;
+    if (!game_.battleGame() || game_.rogue()) return false;  // stages have no king to hunt, and always have a root move
     const int king = pos().kingSquare(pos().side == White ? Black : White);
     const Move* best = nullptr;
     for (const Move& m : game_.legal())
@@ -209,7 +211,7 @@ bool App::battleOverride(Move& out) const {
 bool App::aiAbility(int& out, int& which) const {
     if (!game_.battleGame()) return false;
     which = 0;
-    auto badlyHurt = [&](int s) { return hpAt(s) * 2 < battle::maxHp(typeOf(pos().sq[s])); };
+    auto badlyHurt = [&](int s) { return hpAt(s) * 2 < game_.maxHpAt(s); };
     for (int s = 0; s < 64; ++s) {
         if (!game_.canUseAbility(s)) continue;
         const int type = typeOf(pos().sq[s]);
@@ -243,7 +245,7 @@ bool App::aiAbility(int& out, int& which) const {
 }
 
 void App::updateAi() {
-    if (!aiTurn()) return;
+    if (!aiTurn() || game_.legal().empty()) return;
     Move forced;
     if (!aiStarted_ && battleOverride(forced)) {
         if (animT_ >= 1) perform(forced);
@@ -291,11 +293,16 @@ void App::update(float dt) {
     hovered_ = -1;
     promoHover_ = -1;
     pollNet();
+    if (rogueScreen_ == RogueScreen::Stage) watchStage(dt);  // even under the menu, so a finished stage is saved
     if (menuOpen_) {
         updateMenu();
         return;
     }
-    if (IsKeyPressed(KEY_R)) {
+    if (onRogueScreen()) {
+        updateRogueScreen(dt);
+        return;
+    }
+    if (IsKeyPressed(KEY_R) || (game_.rogue() && promoTo_ < 0 && IsKeyPressed(KEY_ESCAPE))) {
         menuOpen_ = true;
         clearSelection();
         return;
@@ -304,7 +311,7 @@ void App::update(float dt) {
         updateBattle(dt);
         return;
     }
-    if ((IsKeyPressed(KEY_U) || IsKeyPressed(KEY_BACKSPACE)) && !online_) undo();  // no take-backs online
+    if ((IsKeyPressed(KEY_U) || IsKeyPressed(KEY_BACKSPACE)) && !online_ && !game_.rogue()) undo();  // no take-backs online or in a run
     if (IsKeyPressed(KEY_C) && online_) net::copyLink();
     if (IsKeyPressed(KEY_F)) targetYaw_ += PI;
     if (IsKeyPressed(KEY_D) && canClaimDraw()) {
@@ -326,7 +333,10 @@ void App::update(float dt) {
         if (click && endT_ > kEndFadeSeconds)
             for (const Button& b : endButtons()) {
                 if (!CheckCollisionPointRec(cursorPosition(), b.rect)) continue;
-                if (b.id == kRematch) {
+                if (b.id == kRogueNext) {
+                    if (game_.winner() == White) enterShop();
+                    else rogueScreen_ = RogueScreen::Summary;
+                } else if (b.id == kRematch) {
                     battleMode_ = game_.battleGame();
                     newGame(lastMode_);
                 } else {
@@ -380,6 +390,12 @@ void App::update(float dt) {
 
 void App::draw() {
     BeginDrawing();
+    if (onRogueScreen()) {
+        drawRogueScreen();
+        if (menuOpen_) drawMenu();
+        EndDrawing();
+        return;
+    }
     if (battle_) {
         drawBattle();
         if (menuOpen_) drawMenu();

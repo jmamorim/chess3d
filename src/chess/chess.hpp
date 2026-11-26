@@ -45,6 +45,10 @@ struct Position {
     Side side = White;
     uint8_t castling = 0b1111;  // 1 = white O-O, 2 = white O-O-O, 4 = black O-O, 8 = black O-O-O
     int8_t ep = -1;             // en-passant target square, or -1
+    // Roguelike stages: no check rules and no castling, so a king is just another piece that can be captured.
+    bool noCheck = false;
+    // Roguelike Field Promotion: white pawns promote on rank 7 (index 6) already.
+    bool earlyPromoWhite = false;
 
     static Position start();
     static Position fromFen(const std::string& fen);

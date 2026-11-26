@@ -72,6 +72,53 @@ int main() {
         expect(ms < 400 && s.depth() >= 2, "stops near its time budget");
     }
 
+    // Stage positions (no check rules): kings are ordinary pieces worth taking, and the search still moves.
+    {
+        const auto search = [](const Position& p) {
+            Searcher s;
+            s.start(p, {}, SearchLimits{4, 10000});
+            while (!s.step(10)) {}
+            return s.best();
+        };
+        const auto legalIn = [](const Position& p, const Move& m) {
+            for (const Move& l : p.legalMoves())
+                if (l.from == m.from && l.to == m.to && l.promo == m.promo) return true;
+            return false;
+        };
+        Position kings;
+        kings.castling = 0;
+        kings.noCheck = true;
+        kings.sq[4] = KING;
+        kings.sq[60] = -KING;
+        kings.sq[0] = ROOK;
+        kings.sq[63] = -ROOK;
+        expect(legalIn(kings, search(kings)), "stage search with kings returns a legal move");
+        Position bare = kings;
+        bare.sq[4] = bare.sq[60] = EMPTY;
+        expect(legalIn(bare, search(bare)), "stage search without kings returns a legal move");
+
+        // Red if a king is worth nothing (or the search treats its loss as the end of the game).
+        Position hanging = bare;
+        hanging.sq[63] = EMPTY;
+        hanging.sq[56] = -KING;
+        hanging.sq[7] = -PAWN;
+        expect(is(search(hanging), 0, 56), "a stage king is worth capturing");
+        Position lone;
+        lone.noCheck = true;
+        lone.sq[4] = KING;
+        lone.sq[52] = -PAWN;
+        expect(evaluate(lone) > 200, "a stage king counts as material");
+
+        // White has pieces but no move once black replies: that is a pass inside the tree, not a mate score.
+        Position idle = bare;
+        idle.sq[0] = idle.sq[63] = EMPTY;
+        idle.sq[8] = PAWN;
+        idle.sq[16] = -PAWN;
+        idle.sq[48] = -KNIGHT;
+        idle.side = Black;
+        expect(legalIn(idle, search(idle)), "search through passes returns a legal move");
+    }
+
     std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

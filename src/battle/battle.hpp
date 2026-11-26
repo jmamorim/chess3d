@@ -33,10 +33,27 @@ struct Stats {
 const Stats& statsOf(int type);
 inline int maxHp(int type) { return statsOf(type).hp; }
 
+// Per-piece modifiers from roguelike items and relics. All zero/false = a plain piece.
+struct Mods {
+    int hpPct = 0;
+    int atk = 0, def = 0, spd = 0;
+    int atkPct = 0, defPct = 0;
+    int lifestealPct = 0, thornsPct = 0, burnChancePct = 0;
+    bool startGuard = false;
+    int startCharge = 0;
+    bool startEmpowered = false;
+    int cooldownCut = 0;  // own turns off the board ability cooldowns
+    bool phoenix = false;
+};
+inline int maxHp(int type, const Mods& m) { return statsOf(type).hp * (100 + m.hpPct) / 100; }
+
 struct Fighter {
     int type = 0;
     bool white = true;
     int hp = 0;
+    int maxHp = 0;
+    Mods mods;
+    bool phoenixSpent = false;  // the Phoenix mod already saved this fighter
     int cooldown[2] = {0, 0};  // own turns until Skill / Skill2 is ready again
     int guard = 0;             // 0 none, 1 Guard (half damage), 2 Bulwark (quarter damage + counter)
     bool empowered = false;    // Rally: the next hit attempt is stronger
@@ -62,8 +79,10 @@ struct Event {
 
 class Battle {
 public:
-    // hp values are the pieces' current (possibly wounded) HP.
-    Battle(int attackerType, bool attackerWhite, int attackerHp, int defenderType, int defenderHp, uint32_t seed);
+    // hp values are the pieces' current (possibly wounded) HP. mods.phoenix means a Phoenix is still
+    // available: the caller passes false once it has been used.
+    Battle(int attackerType, bool attackerWhite, int attackerHp, int defenderType, int defenderHp, uint32_t seed,
+           const Mods& attacker = {}, const Mods& defender = {});
 
     const Fighter& fighter(int i) const { return f_[i]; }
     int turn() const { return turn_; }  // whose command is next
@@ -88,6 +107,7 @@ public:
     std::vector<Event> act(Command c);
     // A simple opponent: heals or guards when hurt, otherwise uses its skills when they are ready.
     Command aiChoice();
+    bool phoenixUsed(int i) const { return f_[i].phoenixSpent; }
 
     static constexpr int kCooldown = 2;
 
@@ -110,6 +130,11 @@ private:
     bool applyStatus(std::vector<Event>& out, int actor, int target, Status s, int turns);
     void gain(int i, int amount) { f_[i].charge = std::clamp(f_[i].charge + amount, 0, kUltimateCharge); }
     void push(std::vector<Event>& out, Event e) const;
+    // The one place a fighter's HP goes down: returns what was actually lost. A fighter with Phoenix
+    // available is left on 1 HP once; flushPhoenix() then announces it after the damage event.
+    int lose(int i, int amount);
+    void flushPhoenix(std::vector<Event>& out);
+    int phoenixPending_ = -1;
 };
 
 // ---- Board abilities ----
@@ -124,6 +149,9 @@ struct Unit {
     uint8_t buffs = 0;
     int readyAt2 = 0;     // same, for the strike (ability index 1)
     uint8_t curses = 0;
+    int id = -1;  // roguelike piece id, -1 = none
+    Mods mods;
+    bool phoenixUsed = false;
 };
 // Curses a board strike leaves on a piece until its next battle.
 enum Curse : uint8_t { kCurseBurn = 1, kCurseBleed = 2, kCurseExposed = 4, kCurseWeak = 8 };
@@ -140,7 +168,10 @@ const Ability& abilityOf(int type, int which = 0);  // which 0 = support, 1 = st
 // Own turns an ability is unavailable after use.
 constexpr int kAbilityCooldown = 3;
 constexpr int kStrikeCooldown = 4;
-inline int abilityReadyAt(int ply, int which = 0) { return ply + 2 * ((which ? kStrikeCooldown : kAbilityCooldown) + 1); }
+// `cut` is Mods::cooldownCut; the cooldown never drops below 1 own turn.
+inline int abilityReadyAt(int ply, int which = 0, int cut = 0) {
+    return ply + 2 * (std::max(1, (which ? kStrikeCooldown : kAbilityCooldown) - cut) + 1);
+}
 // Own turns left before the ability is ready (0 = ready).
 inline int abilityWait(const Unit& u, int ply, int which = 0) {
     const int at = which ? u.readyAt2 : u.readyAt;
