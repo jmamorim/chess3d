@@ -59,6 +59,14 @@ Each shop offers 3 pieces, 3 items and 3 relics. **Reroll** costs 1 gold, +1 per
 | Scholar's Tome | 5 | board ability cooldowns −1 turn |
 | Regen Charm | 5 | heals 25% of max HP after each cleared stage |
 | Phoenix Feather | 6 | once per stage, survives a lethal blow at 1 HP |
+| Lucky Coin | 4 | +15% crit chance |
+| Serrated Edge | 5 | its hits have a 30% chance to Bleed 2 |
+| War Hammer | 6 | its hits have a 15% chance to Stun 1 |
+| Executioner's Axe | 5 | +50% damage to targets below 30% HP |
+| Quicksilver | 4 | starts every battle Hasted for 2 turns |
+| Troll Blood | 5 | starts every battle with Regen for 3 turns |
+| Berserker Mask | 5 | +50% ATK, −25% max HP |
+| Tower Shield | 5 | +40% DEF, −3 SPD |
 
 **Relics** cost 8-12 gold. They are passive and last the whole run, with no limit on how many you hold.
 
@@ -77,6 +85,15 @@ Each shop offers 3 pieces, 3 items and 3 relics. **Reroll** costs 1 gold, +1 per
 | Overcharge | 10 | your pieces start battles with 30 ultimate charge |
 | Field Promotion | 10 | your pawns promote on rank 7 |
 | Last Stand | 10 | while you have one piece left on the board, it gets +50% ATK and DEF |
+| Lucky Clover | 10 | all your pieces +10% crit chance |
+| Glass Army | 12 | all your pieces +30% ATK, −20% max HP |
+| Momentum | 10 | a piece of yours that wins a battle is empowered for its next battle |
+| Siege Engineers | 8 | your rooks +4 ATK, +2 DEF |
+| Cathedral Bells | 8 | your bishops +30% max HP and start battles with Regen for 2 turns |
+| Royal Guard | 10 | your queens and kings +25% max HP and start battles guarded |
+| Compound Interest | 8 | interest is capped at +6 instead of +3 |
+| Treasure Map | 8 | elite stages (every 5th) pay +10 gold |
+| Tactician's Manual | 10 | your board ability cooldowns −1 turn |
 
 ## Enemy waves
 

@@ -23,6 +23,14 @@ constexpr ItemInfo kItems[kItemCount + 1] = {
     {"Scholar's Tome", 5, "board ability cooldowns -1 turn"},
     {"Regen Charm", 5, "heals 25% of max HP after each cleared stage"},
     {"Phoenix Feather", 6, "once per stage, survives a lethal blow at 1 HP"},
+    {"Lucky Coin", 4, "+15% crit chance"},
+    {"Serrated Edge", 5, "its hits have a 30% chance to Bleed 2"},
+    {"War Hammer", 6, "its hits have a 15% chance to Stun 1"},
+    {"Executioner's Axe", 5, "+50% damage to targets below 30% HP"},
+    {"Quicksilver", 4, "starts every battle Hasted for 2 turns"},
+    {"Troll Blood", 5, "starts every battle with Regen for 3 turns"},
+    {"Berserker Mask", 5, "+50% ATK, -25% max HP"},
+    {"Tower Shield", 5, "+40% DEF, -3 SPD"},
     {"None", 0, ""},
 };
 
@@ -40,6 +48,15 @@ constexpr RelicInfo kRelics[kRelicCount] = {
     {"Overcharge", 10, "your pieces start battles with 30 ultimate charge"},
     {"Field Promotion", 10, "your pawns promote on rank 7"},
     {"Last Stand", 10, "while you have one piece left on the board, it gets +50% ATK and DEF"},
+    {"Lucky Clover", 10, "all your pieces +10% crit chance"},
+    {"Glass Army", 12, "all your pieces +30% ATK, -20% max HP"},
+    {"Momentum", 10, "a piece of yours that wins a battle is empowered for its next battle"},
+    {"Siege Engineers", 8, "your rooks +4 ATK, +2 DEF"},
+    {"Cathedral Bells", 8, "your bishops +30% max HP and start battles with Regen for 2 turns"},
+    {"Royal Guard", 10, "your queens and kings +25% max HP and start battles guarded"},
+    {"Compound Interest", 8, "interest is capped at +6 instead of +3"},
+    {"Treasure Map", 8, "elite stages (every 5th) pay +10 gold"},
+    {"Tactician's Manual", 10, "your board ability cooldowns -1 turn"},
 };
 
 // Indexed by chess::PieceType - 1: pawn, knight, bishop, rook, queen, king.
@@ -56,7 +73,7 @@ constexpr int kStartGold = 6;
 constexpr int kMaxBoard = 16;
 constexpr int kShopPieces = 3, kShopItems = 3, kShopRelics = 3;
 constexpr int kEnemyFirstSquare = 48;
-constexpr int kSerialVersion = 1;
+constexpr int kSerialVersion = 2;
 constexpr int kMaxSerialCount = 4096;  // sanity bound on counts read from a save
 
 // Losing max HP (item removed) must not kill a piece outright.
@@ -171,6 +188,14 @@ battle::Mods enemyMods(ItemId item) {
         case ItemId::RoyalSignet: m.startCharge = 50; break;
         case ItemId::ScholarsTome: m.cooldownCut = 1; break;
         case ItemId::PhoenixFeather: m.phoenix = true; break;
+        case ItemId::LuckyCoin: m.critPct = 15; break;
+        case ItemId::SerratedEdge: m.bleedChancePct = 30; break;
+        case ItemId::WarHammer: m.stunChancePct = 15; break;
+        case ItemId::ExecutionersAxe: m.executePct = 50; break;
+        case ItemId::Quicksilver: m.startHaste = 2; break;
+        case ItemId::TrollBlood: m.startRegen = 3; break;
+        case ItemId::BerserkerMask: m.atkPct += 50; m.hpPct -= 25; break;
+        case ItemId::TowerShield: m.defPct += 40; m.spd -= 3; break;
         default: break;
     }
     return m;
@@ -183,6 +208,24 @@ battle::Mods modsFor(const Run& r, const OwnedPiece& p) {
         m.atk += 3;
         m.spd += 2;
     }
+    if (p.type == chess::ROOK && hasRelic(r, RelicId::SiegeEngineers)) {
+        m.atk += 4;
+        m.def += 2;
+    }
+    if (p.type == chess::BISHOP && hasRelic(r, RelicId::CathedralBells)) {
+        m.hpPct += 30;
+        m.startRegen = std::max(m.startRegen, 2);
+    }
+    if ((p.type == chess::QUEEN || p.type == chess::KING) && hasRelic(r, RelicId::RoyalGuard)) {
+        m.hpPct += 25;
+        m.startGuard = true;
+    }
+    if (hasRelic(r, RelicId::LuckyClover)) m.critPct += 10;
+    if (hasRelic(r, RelicId::GlassArmy)) {
+        m.atkPct += 30;
+        m.hpPct -= 20;
+    }
+    if (hasRelic(r, RelicId::TacticiansManual)) m.cooldownCut += 1;
     if (hasRelic(r, RelicId::WarDrum)) m.startEmpowered = true;
     if (hasRelic(r, RelicId::Overcharge)) m.startCharge += 30;
     m.startCharge = std::min(m.startCharge, battle::kUltimateCharge);
@@ -192,6 +235,7 @@ battle::Mods modsFor(const Run& r, const OwnedPiece& p) {
 game::RogueRules rulesFor(const Run& r) {
     game::RogueRules rules;
     rules.bloodlust = hasRelic(r, RelicId::Bloodlust);
+    rules.momentum = hasRelic(r, RelicId::Momentum);
     rules.lastStand = hasRelic(r, RelicId::LastStand);
     rules.fieldPromotion = hasRelic(r, RelicId::FieldPromotion);
     return rules;
@@ -228,9 +272,10 @@ void heal(const Run& r, OwnedPiece& p, int amount) {
     p.dmg = std::max(0, p.dmg - std::max(0, amount));
 }
 
-int interest(const Run& r) { return std::min(3, r.gold / 5); }
+int interest(const Run& r) { return std::min(hasRelic(r, RelicId::CompoundInterest) ? 6 : 3, r.gold / 5); }
 int stageReward(const Run& r) {
-    return 5 + r.stage / 2 + interest(r) + (hasRelic(r, RelicId::GoldenIdol) ? 2 : 0);
+    return 5 + r.stage / 2 + interest(r) + (hasRelic(r, RelicId::GoldenIdol) ? 2 : 0) +
+           (r.stage % 5 == 0 && hasRelic(r, RelicId::TreasureMap) ? 10 : 0);
 }
 int scavengerGold(const Run& r, int kills) { return hasRelic(r, RelicId::Scavenger) ? std::max(0, kills) : 0; }
 

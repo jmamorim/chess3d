@@ -531,6 +531,25 @@ int main() {
                    "bloodlust heals 30% of max HP after a white win");
         }
 
+        // Momentum: the white winner is empowered for its next battle; undo takes it back; off without the relic.
+        {
+            Position p = blank;
+            put(p, 0, chess::QUEEN);
+            put(p, 8, -chess::PAWN);
+            Game off, on;
+            RogueRules rules;
+            rules.momentum = true;
+            off.resetRogue(p, battle::Units{}, RogueRules{}, 5);
+            on.resetRogue(p, battle::Units{}, rules, 5);
+            fight(off, moveOf(off, 0, 8), 3);
+            fight(on, moveOf(on, 0, 8), 3);
+            expect(on.pos().sq[8] == chess::QUEEN && (on.units()[8].buffs & battle::kEmpower), "momentum empowers the white winner on its new square");
+            expect(!(off.units()[8].buffs & battle::kEmpower), "no empower without momentum");
+            on.undo();
+            expect(on.pos().sq[0] == chess::QUEEN && !(on.units()[0].buffs & battle::kEmpower) && !(on.units()[8].buffs & battle::kEmpower),
+                   "undo drops the momentum buff");
+        }
+
         // Last Stand: a lone white piece gets +50% ATK/DEF, whether it attacks or defends; two pieces do not.
         {
             RogueRules rules;

@@ -517,5 +517,69 @@ int main() {
         expect(hb.fighter(0).maxHp == 50 && hb.fighter(0).hp == 50 && hb.fighter(1).hp == 40, "Battle clamps HP to the modded max");
     }
 
+    // Variety mods: crit, bleed/stun on hit, execute, start haste/regen.
+    {
+        Mods crit;
+        crit.critPct = 100;
+        bool allCrit = true, anyHit = false;
+        for (uint32_t sd = 0; sd < 20; ++sd) {
+            Battle b(chess::PAWN, true, 40, chess::QUEEN, 95, sd, crit, {});
+            for (const Event& e : b.act(Command::Attack))
+                if (e.kind == Event::Hit && e.actor == 0) {
+                    anyHit = true;
+                    allCrit = allCrit && e.crit;
+                }
+        }
+        expect(anyHit && allCrit, "critPct 100 crits every hit");
+
+        Mods bleed, stun;
+        bleed.bleedChancePct = 100;
+        stun.stunChancePct = 100;
+        bool bleeds = true, stuns = true, landed = false, stunLanded = false;
+        for (uint32_t sd = 0; sd < 20; ++sd) {
+            Battle bb(chess::PAWN, true, 40, chess::QUEEN, 95, sd, bleed, {});
+            Battle bs(chess::PAWN, true, 40, chess::QUEEN, 95, sd, stun, {});
+            int dmgB = 0, dmgS = 0;
+            for (const Event& e : bb.act(Command::Attack)) if (e.kind == Event::Hit && e.actor == 0) dmgB += e.amount;
+            for (const Event& e : bs.act(Command::Attack)) if (e.kind == Event::Hit && e.actor == 0) dmgS += e.amount;
+            if (dmgB > 0) { landed = true; bleeds = bleeds && bb.fighter(1).status[kBleed] > 0; }
+            if (dmgS > 0) stunLanded = true;
+            if (dmgS > 0) stuns = stuns && bs.fighter(1).status[kStun] > 0;
+        }
+        expect(landed && bleeds, "bleedChancePct 100 bleeds the target after a landed hit");
+        expect(stunLanded && stuns, "stunChancePct 100 stuns the target after a landed hit");
+
+        Mods exe;
+        exe.executePct = 100;
+        bool low = true, strictly = false, high = true;
+        for (uint32_t sd = 0; sd < 20; ++sd) {
+            // 28/95 HP is below 30%; 40/95 is not.
+            Battle a(chess::PAWN, true, 40, chess::QUEEN, 28, sd), b(chess::PAWN, true, 40, chess::QUEEN, 28, sd, exe, {});
+            Battle c(chess::PAWN, true, 40, chess::QUEEN, 40, sd), d(chess::PAWN, true, 40, chess::QUEEN, 40, sd, exe, {});
+            const auto dmg = [](Battle& x) {
+                int t = 0;
+                for (const Event& e : x.act(Command::Attack)) if (e.kind == Event::Hit && e.actor == 0) t += e.amount;
+                return t;
+            };
+            const int da = dmg(a), db = dmg(b), dc = dmg(c), dd = dmg(d);
+            low = low && db >= da;
+            strictly = strictly || db > da;
+            high = high && dc == dd;
+        }
+        expect(low && strictly, "executePct raises damage against a target below 30% HP");
+        expect(high, "executePct does nothing against a healthier target");
+
+        Mods start;
+        start.startHaste = 2;
+        start.startRegen = 3;
+        Battle sb(chess::PAWN, true, 40, chess::PAWN, 40, 1, start, {});
+        expect(sb.fighter(0).status[kHaste] == 2 && sb.fighter(0).status[kRegen] == 3, "startHaste and startRegen set the statuses");
+        expect(sb.fighter(1).status[kHaste] == 0 && sb.fighter(1).status[kRegen] == 0, "start statuses only on the side with the mod");
+
+        Mods doomed;
+        doomed.hpPct = -100;
+        expect(maxHp(chess::PAWN, doomed) == 1, "maxHp never drops below 1");
+    }
+
     return failures == 0 ? 0 : 1;
 }

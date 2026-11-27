@@ -70,6 +70,19 @@ int main() {
         r.gold = 10; expect(stageReward(r) == 10, "interest 2 at 10 gold");
         r.gold = 500; expect(stageReward(r) == 11, "interest capped at 3");
         r.relics = {RelicId::GoldenIdol}; expect(stageReward(r) == 13, "Golden Idol +2");
+        r.relics = {RelicId::CompoundInterest};
+        r.gold = 500; expect(interest(r) == 6, "Compound Interest caps at 6");
+        r.gold = 12; expect(interest(r) == 2, "Compound Interest keeps the 1 per 5 gold rate");
+        r.relics = {RelicId::TreasureMap};
+        r.gold = 0;
+        r.stage = 5; expect(stageReward(r) == 5 + 2 + 10, "Treasure Map pays +10 on stage 5");
+        r.stage = 10; expect(stageReward(r) == 5 + 5 + 10, "Treasure Map pays +10 on stage 10");
+        r.stage = 4; expect(stageReward(r) == 5 + 2, "Treasure Map pays nothing on a normal stage");
+        r.stage = 6; expect(stageReward(r) == 5 + 3, "Treasure Map pays nothing the stage after an elite");
+        r.stage = 5;
+        expect(!makeWave(r).empty() && makeWave(r)[0].item != ItemId::None, "stage 5 is elite: wave pieces carry items");
+        r.stage = 4;
+        expect(makeWave(r)[0].item == ItemId::None, "stage 4 is not elite");
         expect(scavengerGold(r, 4) == 0, "no Scavenger, no kill gold");
         r.relics.push_back(RelicId::Scavenger); expect(scavengerGold(r, 4) == 4, "Scavenger 1 per kill");
     }
@@ -357,6 +370,24 @@ int main() {
         std::string s = serialize(r);
         Run o;
         expect(deserialize(s, o) && serialize(o) == s, "round-trip is exact");
+        {
+            Run nr = newRun(5);
+            nr.relics = {RelicId::TacticiansManual, RelicId::Momentum};
+            nr.pieces[0].item = ItemId::TowerShield;
+            nr.stash = {ItemId::LuckyCoin};
+            nr.shop.items[0].item = ItemId::TowerShield;
+            nr.shop.relics[0].relic = RelicId::TacticiansManual;
+            Run back;
+            expect(deserialize(serialize(nr), back) && serialize(back) == serialize(nr) && back.pieces[0].item == ItemId::TowerShield &&
+                       back.relics[1] == RelicId::Momentum && back.shop.relics[0].relic == RelicId::TacticiansManual,
+                   "round-trip keeps the newest items and relics");
+            std::string old = serialize(nr);
+            old[0] = '1';
+            Run keep = newRun(1);
+            expect(!deserialize(old, keep) && !deserialize("1" + serialize(nr).substr(1), keep), "a version-1 save is rejected");
+            SavePhase ph;
+            expect(!deserializeSave("shop\n" + old, ph, keep), "a version-1 save file is rejected");
+        }
         expect(o.rng.state == r.rng.state && o.shop.rerolls == r.shop.rerolls && o.pieces.size() == r.pieces.size() && o.stage == 6, "round-trip keeps rng, shop, pieces");
         Run before = newRun(1);
         std::string keep = serialize(before);
@@ -367,7 +398,7 @@ int main() {
         expect(!deserialize(bad, before), "wrong version rejected");
         expect(!deserialize(s.substr(0, s.size() / 2), before), "truncated save rejected");
         expect(!deserialize(s + " 5", before), "trailing data rejected");
-        expect(!deserialize("1 1 0 5 1 0 0 0 0 1 1 9 0 0 0", before), "invalid piece type rejected");
+        expect(!deserialize("2 1 0 5 1 0 0 0 0 1 1 9 0 0 0", before), "invalid piece type rejected");
     }
 
     // modsFor / enemyMods / rulesFor / stagePosition
@@ -411,6 +442,43 @@ int main() {
         r.relics = {RelicId::Vanguard};
         const OwnedPiece helm = make(chess::PAWN, ItemId::IronHelm);
         expect(maxHp(r, helm) == battle::maxHp(chess::PAWN, modsFor(r, helm)) && maxHp(r, helm) == 70, "rogue::maxHp agrees with the battle mods");
+
+        // Variety items and relics.
+        r.relics.clear();
+        expect(modsFor(r, make(chess::BISHOP, ItemId::LuckyCoin)).critPct == 15, "Lucky Coin: +15% crit");
+        expect(modsFor(r, make(chess::BISHOP, ItemId::SerratedEdge)).bleedChancePct == 30, "Serrated Edge: 30% bleed");
+        expect(modsFor(r, make(chess::BISHOP, ItemId::WarHammer)).stunChancePct == 15, "War Hammer: 15% stun");
+        expect(modsFor(r, make(chess::BISHOP, ItemId::ExecutionersAxe)).executePct == 50, "Executioner's Axe: +50% execute");
+        expect(modsFor(r, make(chess::BISHOP, ItemId::Quicksilver)).startHaste == 2, "Quicksilver: start haste 2");
+        expect(modsFor(r, make(chess::BISHOP, ItemId::TrollBlood)).startRegen == 3, "Troll Blood: start regen 3");
+        m = modsFor(r, make(chess::BISHOP, ItemId::BerserkerMask));
+        expect(m.atkPct == 50 && m.hpPct == -25, "Berserker Mask: +50% ATK, -25% max HP");
+        m = modsFor(r, make(chess::BISHOP, ItemId::TowerShield));
+        expect(m.defPct == 40 && m.spd == -3, "Tower Shield: +40% DEF, -3 SPD");
+        r.relics = {RelicId::GlassArmy};
+        m = modsFor(r, make(chess::BISHOP, ItemId::BerserkerMask));
+        expect(m.atkPct == 80 && m.hpPct == -45, "Glass Army stacks with Berserker Mask");
+        expect(maxHp(r, make(chess::BISHOP, ItemId::BerserkerMask)) >= 1, "stacked penalties keep max HP positive");
+        r.relics = {RelicId::LuckyClover};
+        expect(modsFor(r, make(chess::ROOK, ItemId::LuckyCoin)).critPct == 25, "Lucky Clover stacks with Lucky Coin");
+        r.relics = {RelicId::SiegeEngineers};
+        m = modsFor(r, make(chess::ROOK, ItemId::None));
+        expect(m.atk == 4 && m.def == 2 && modsFor(r, make(chess::BISHOP, ItemId::None)).atk == 0 && modsFor(r, make(chess::QUEEN, ItemId::None)).def == 0,
+               "Siege Engineers: rooks only");
+        r.relics = {RelicId::RoyalGuard};
+        expect(modsFor(r, make(chess::QUEEN, ItemId::None)).startGuard && modsFor(r, make(chess::KING, ItemId::None)).hpPct == 25 &&
+                   !modsFor(r, make(chess::ROOK, ItemId::None)).startGuard && modsFor(r, make(chess::PAWN, ItemId::None)).hpPct == 0,
+               "Royal Guard: queens and kings only");
+        r.relics = {RelicId::CathedralBells};
+        m = modsFor(r, make(chess::BISHOP, ItemId::TrollBlood));
+        expect(m.hpPct == 30 && m.startRegen == 3 && modsFor(r, make(chess::BISHOP, ItemId::None)).startRegen == 2 &&
+                   modsFor(r, make(chess::KNIGHT, ItemId::None)).startRegen == 0,
+               "Cathedral Bells: bishops +30% HP, regen 2 (max with Troll Blood)");
+        r.relics = {RelicId::TacticiansManual};
+        expect(modsFor(r, make(chess::KNIGHT, ItemId::ScholarsTome)).cooldownCut == 2 && modsFor(r, make(chess::KNIGHT, ItemId::None)).cooldownCut == 1,
+               "Tactician's Manual stacks with Scholar's Tome");
+        r.relics = {RelicId::Momentum};
+        expect(rulesFor(r).momentum && !rulesFor(r).bloodlust, "rulesFor: Momentum");
 
         r.relics = {RelicId::Bloodlust, RelicId::FieldPromotion};
         game::RogueRules rules = rulesFor(r);

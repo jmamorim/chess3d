@@ -75,6 +75,10 @@ Battle::Battle(int attackerType, bool attackerWhite, int attackerHp, int defende
     for (int i = 0; i < 2; ++i) {
         prepare(i, f_[i].mods.startGuard ? 1 : 0, f_[i].mods.startEmpowered);
         gain(i, f_[i].mods.startCharge);
+        int& haste = f_[i].status[static_cast<int>(Status::Haste)];
+        haste = std::max(haste, f_[i].mods.startHaste);
+        int& regen = f_[i].status[static_cast<int>(Status::Regen)];
+        regen = std::max(regen, f_[i].mods.startRegen);
     }
     // The capturing piece always strikes first; speed only affects dodging.
 }
@@ -157,13 +161,14 @@ int Battle::hit(std::vector<Event>& out, int actor, float power, bool pierce, fl
             return 0;
         }
     }
-    const bool crit = roll() < kCritChance;
+    const bool crit = roll() < kCritChance + static_cast<float>(am.critPct) / 100.0f;
     float raw = atk * power * (0.9f + 0.2f * roll());
     // Fatigue: long fights hit ever harder, so two healers cannot stall forever.
     raw *= 1.0f + kFatiguePerTurn * std::max(0, turns_ - kFatigueAfter);
     if (crit) raw *= kCritMult;
     else if (!pierce) raw -= def * 0.5f;
     if (f_[target].status[static_cast<int>(Status::DefDown)] > 0) raw *= kDefDownMult;
+    if (am.executePct > 0 && f_[target].hp * 100 < 30 * f_[target].maxHp) raw *= (100 + am.executePct) / 100.0f;
     const int guard = sure ? 0 : f_[target].guard;
     float taken = raw;
     if (guard == 1) taken *= 0.5f;
@@ -205,6 +210,10 @@ int Battle::hit(std::vector<Event>& out, int actor, float power, bool pierce, fl
     }
     if (am.burnChancePct > 0 && f_[target].hp > 0 && roll() * 100.0f < static_cast<float>(am.burnChancePct))
         applyStatus(out, actor, target, Status::Burn, 2);
+    if (am.bleedChancePct > 0 && f_[target].hp > 0 && roll() * 100.0f < static_cast<float>(am.bleedChancePct))
+        applyStatus(out, actor, target, Status::Bleed, 2);
+    if (am.stunChancePct > 0 && f_[target].hp > 0 && roll() * 100.0f < static_cast<float>(am.stunChancePct))
+        applyStatus(out, actor, target, Status::Stun, 1);
     return dmg;
 }
 

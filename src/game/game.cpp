@@ -264,6 +264,7 @@ void Game::finishBattle() {
     units_[winnerSq].phoenixUsed = units_[winnerSq].phoenixUsed || phoenixSpent;
     if (rules_.bloodlust && whiteWon)
         units_[winnerSq].dmg = std::max(0, units_[winnerSq].dmg - maxHpAt(winnerSq) * 30 / 100);
+    if (rules_.momentum && whiteWon) units_[winnerSq].buffs |= battle::kEmpower;  // record() already snapshotted, so undo restores
     if (attackerWon) {
         advance(m);
         return;

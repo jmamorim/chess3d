@@ -34,6 +34,7 @@ uint32_t battleSeed(uint32_t base, int ply);
 // Roguelike relics that change the stage's rules. They apply to White (the player) only.
 struct RogueRules {
     bool bloodlust = false;      // a white battle winner heals 30% of its max HP
+    bool momentum = false;       // a white battle winner is empowered for its next battle
     bool lastStand = false;      // a lone white piece fights with +50% ATK and DEF
     bool fieldPromotion = false; // white pawns promote on rank 7
 };

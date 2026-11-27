@@ -12,15 +12,18 @@ namespace rogue {
 
 enum class ItemId : uint8_t {
     HealingPotion, IronHelm, Whetstone, SwiftBoots, VampiricFang, ThornMail, EmberBlade,
-    GuardianCharm, RoyalSignet, ScholarsTome, RegenCharm, PhoenixFeather, None
+    GuardianCharm, RoyalSignet, ScholarsTome, RegenCharm, PhoenixFeather,
+    LuckyCoin, SerratedEdge, WarHammer, ExecutionersAxe, Quicksilver, TrollBlood, BerserkerMask, TowerShield, None
 };
-inline constexpr int kItemCount = 12;  // real items, excluding None
+inline constexpr int kItemCount = 20;  // real items, excluding None
 
 enum class RelicId : uint8_t {
     GoldenIdol, Scavenger, FieldMedic, ReserveBarracks, Quartermaster, MerchantsLedger, WarDrum,
-    Bloodlust, Vanguard, CavalryBanner, Overcharge, FieldPromotion, LastStand
+    Bloodlust, Vanguard, CavalryBanner, Overcharge, FieldPromotion, LastStand,
+    LuckyClover, GlassArmy, Momentum, SiegeEngineers, CathedralBells, RoyalGuard, CompoundInterest, TreasureMap,
+    TacticiansManual
 };
-inline constexpr int kRelicCount = 13;
+inline constexpr int kRelicCount = 22;
 
 struct ItemInfo { const char* name; int price; const char* effect; };
 struct RelicInfo { const char* name; int price; const char* effect; };

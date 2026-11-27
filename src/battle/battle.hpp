@@ -44,8 +44,13 @@ struct Mods {
     bool startEmpowered = false;
     int cooldownCut = 0;  // own turns off the board ability cooldowns
     bool phoenix = false;
+    int critPct = 0;                              // added to the base crit chance
+    int bleedChancePct = 0, stunChancePct = 0;    // on-hit status chances
+    int executePct = 0;                           // bonus damage against targets below 30% HP
+    int startHaste = 0, startRegen = 0;           // turns of the status at battle start
 };
-inline int maxHp(int type, const Mods& m) { return statsOf(type).hp * (100 + m.hpPct) / 100; }
+// Never below 1, so stacked max-HP penalties cannot produce a dead piece.
+inline int maxHp(int type, const Mods& m) { return std::max(1, statsOf(type).hp * (100 + m.hpPct) / 100); }
 
 struct Fighter {
     int type = 0;
