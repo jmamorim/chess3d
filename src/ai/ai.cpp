@@ -334,4 +334,18 @@ void Searcher::order(const Position& p, std::vector<Move>& moves, int ply) const
     std::stable_sort(moves.begin(), moves.end(), [&](const Move& a, const Move& b) { return score(a) > score(b); });
 }
 
+int whiteAdvantage(const Position& p, int depth) {
+    int v;
+    if (p.legalMoves().empty()) {  // the search needs a root move: score mate and stalemate directly
+        v = p.inCheck(p.side) ? -kAdvantageCap : 0;
+    } else {
+        Searcher s;
+        s.start(p, {}, {depth, 20});
+        while (!s.step(20)) {
+        }
+        v = std::clamp(s.score(), -kAdvantageCap, kAdvantageCap);
+    }
+    return p.side == White ? v : -v;
+}
+
 }  // namespace chess

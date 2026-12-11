@@ -13,3 +13,5 @@ links: [Q-0003, D-0026, D-0027, B-0018]
 - online.cpp `onTurn` takes `Rw`/`Rb` before the usual gate: only the sender's own side, on any turn, and mid-battle.
 - HUD banner and end screen: "White resigned". Docs: docs/online.md (turn message, record tokens) and the README controls table.
 - Tests: tests/game.cpp, a resignation block (record, off-turn, wrong side refused, no undo, pending battle dropped, stage refused).
+
+## Notes

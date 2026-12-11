@@ -10,7 +10,10 @@
 
 namespace battle {
 
-enum class Command { Attack, Skill, Skill2, Guard, Ultimate };
+// Assist1/Assist2 call in the fighter's reinforcements (slot 0 and 1), once each per battle.
+enum class Command { Attack, Skill, Skill2, Guard, Ultimate, Assist1, Assist2 };
+constexpr int kCommandCount = 7;
+constexpr int kAssistSlots = 2;
 
 // Multi-turn effects; `turns left` live in Fighter::status.
 enum class Status : uint8_t { Burn, Bleed, Regen, Stun, AtkDown, DefDown, Haste, Count };
@@ -66,6 +69,9 @@ struct Fighter {
     int status[kStatusCount] = {};  // turns left per Status, 0 = none
     int charge = 0;                 // 0..kUltimateCharge; full unlocks the Ultimate
     bool stunnedLast = false;       // a stun just skipped this fighter's turn: it can't be stunned again yet
+    int ally[kAssistSlots] = {0, 0};  // piece type of each reinforcement, 0 = empty slot
+    bool allyUsed[kAssistSlots] = {false, false};
+    bool covered = false;  // Covering Fire: the next hit taken is halved
 };
 
 struct Event {
@@ -97,6 +103,10 @@ public:
         if (c == Command::Skill) return f_[turn_].cooldown[0] == 0;
         if (c == Command::Skill2) return f_[turn_].cooldown[1] == 0;
         if (c == Command::Ultimate) return f_[turn_].charge >= kUltimateCharge;
+        if (c == Command::Assist1 || c == Command::Assist2) {
+            const int k = static_cast<int>(c) - static_cast<int>(Command::Assist1);
+            return f_[turn_].ally[k] != 0 && !f_[turn_].allyUsed[k];
+        }
         return true;
     }
 
@@ -106,6 +116,8 @@ public:
         if (guard > f_[i].guard) f_[i].guard = guard;
         f_[i].empowered = f_[i].empowered || empowered;
     }
+    // Gives fighter i a reinforcement of piece type `type` in assist slot `slot`; call before the first act.
+    void reinforce(int i, int slot, int type) { f_[i].ally[slot] = type; }
     // Carries board strikes into the battle (Curse bits); like prepare(), call before the first act.
     void curse(int i, uint8_t curses);
     // The fighter whose turn it is carries out `c` (a skill falls back to Attack while cooling down).
@@ -169,6 +181,8 @@ struct Ability {
     const char* info;
 };
 const Ability& abilityOf(int type, int which = 0);  // which 0 = support, 1 = strike
+// The one-shot battle assist a reinforcement of this piece type gives.
+const Ability& assistOf(int type);
 
 // Own turns an ability is unavailable after use.
 constexpr int kAbilityCooldown = 3;

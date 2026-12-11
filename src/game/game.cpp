@@ -235,7 +235,26 @@ const battle::Battle& Game::begin(const Move& m) {
         pending_->prepare(i, u.buffs & battle::kBulwark ? 2 : u.buffs & battle::kShield ? 1 : 0, u.buffs & battle::kEmpower);
         pending_->curse(i, u.curses);
     }
+    // Reinforcements (D-0030): the pieces guarding the contested square give one-shot assists.
+    if (!rogue_)
+        for (int i = 0; i < 2; ++i) {
+            const std::vector<int> g = guards(m.from, cap, i);
+            for (size_t k = 0; k < g.size(); ++k) pending_->reinforce(i, static_cast<int>(k), typeOf(pos_.sq[g[k]]));
+        }
     return *pending_;
+}
+
+std::vector<int> Game::guards(int from, int cap, int fighter) const {
+    Position board = pos_;
+    board.sq[from] = EMPTY;  // the attacker leaves its square, so a piece lined up behind it joins in
+    std::vector<int> found = board.attackers(cap, sideOf(pos_.sq[fighter == 0 ? from : cap]));
+    constexpr int kRank[7] = {9, 4, 3, 2, 1, 0, 5};  // most valuable first: queen, rook, bishop, knight, pawn, king
+    std::sort(found.begin(), found.end(), [&](int x, int y) {
+        const int rx = kRank[typeOf(board.sq[x])], ry = kRank[typeOf(board.sq[y])];
+        return rx != ry ? rx < ry : x < y;
+    });
+    if (found.size() > static_cast<size_t>(battle::kAssistSlots)) found.resize(battle::kAssistSlots);
+    return found;
 }
 
 std::vector<battle::Event> Game::command(battle::Command c) {
@@ -360,7 +379,7 @@ bool Game::applyToken(const std::string& t, const std::function<bool(int who)>& 
         const std::string cmds = t.substr(colon + 1);
         if (m.from < 0 || !startsBattle(m)) return false;
         for (char c : cmds)
-            if (c < '0' || c > '4') return false;  // checked first so a bad token leaves no half-begun battle
+            if (c < '0' || c >= '0' + battle::kCommandCount) return false;  // checked first so a bad token leaves no half-begun battle
         begin(m);
         for (char c : cmds) {
             if (pending_->over()) {  // more commands than the battle has turns

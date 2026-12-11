@@ -84,6 +84,9 @@ public:
     int pendingCommands() const { return static_cast<int>(pendingCmds_.size()); }  // 0 when none is pending
     const chess::Move& pendingMove() const { return pendingMove_; }
     const battle::Battle& begin(const chess::Move& m);
+    // Squares of the pieces that reinforce fighter (0 attacker, 1 defender) when the piece on `from`
+    // captures the one on `cap`: at most kAssistSlots, most valuable first.
+    std::vector<int> guards(int from, int cap, int fighter) const;
     std::vector<battle::Event> command(battle::Command c);  // no-op unless a battle is pending and not over
     battle::Command aiCommand();  // draws only from the battle's separate AI stream
     void finishBattle();

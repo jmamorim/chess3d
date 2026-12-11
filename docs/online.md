@@ -37,7 +37,7 @@ Every message is validated on arrival; one that does not fit the current state i
 
 The turn is then performed and the room saved.
 
-**`cmd <ply> <k> <c>`** is sent by the player who picked a command for their fighter during a battle. `<ply>` is the game's ply (a pending battle's capture is not recorded yet, so it equals the `ply` of the `turn` that began it), `<k>` is how many commands had already been given (`pendingCommands()`) and `<c>` is the command digit 0-4. The receiver needs a pending battle, a seat and `<ply>` equal to its own. `<k>` must equal the commands already applied plus those still queued while the animation plays, which keeps commands in order. It then looks ahead on a copy of the battle with the queued commands applied, and accepts `<c>` only if the battle is not over, the fighter on turn is the opponent's and the battle allows `c` (`Battle::canUse`). Accepted commands wait in a queue until the animation has caught up.
+**`cmd <ply> <k> <c>`** is sent by the player who picked a command for their fighter during a battle. `<ply>` is the game's ply (a pending battle's capture is not recorded yet, so it equals the `ply` of the `turn` that began it), `<k>` is how many commands had already been given (`pendingCommands()`) and `<c>` is the command digit 0-6 (5 and 6 are the assists). The receiver needs a pending battle, a seat and `<ply>` equal to its own. `<k>` must equal the commands already applied plus those still queued while the animation plays, which keeps commands in order. It then looks ahead on a copy of the battle with the queued commands applied, and accepts `<c>` only if the battle is not over, the fighter on turn is the opponent's and the battle allows `c` (`Battle::canUse`). Accepted commands wait in a queue until the animation has caught up.
 
 **`sync <hostSide|-> <B|-> <record>`** is sent by both sides on every `@connected`. The first field is `w` or `b` from the host (its own colour) and `-` from the guest. The second is `B` for a battle game and `-` otherwise; any other value makes the receiver ignore the message. The rest is the game record. Receiver:
 
@@ -57,7 +57,7 @@ A game record is its turns as space-separated tokens (`Game::encode`, replayed b
 |---|---|
 | `e2e4`, `e7e8q` | a move in UCI notation; a promotion adds the piece letter `n`, `b`, `r` or `q` |
 | `e2!0`, `e2!1` | the piece on `e2` uses its support ability (`0`) or strike (`1`) |
-| `e4d5:0142` | a battle capture, with the digits of the commands given in it: 0 Attack, 1 Skill, 2 Skill2, 3 Guard, 4 Ultimate |
+| `e4d5:0142` | a battle capture, with the digits of the commands given in it: 0 Attack, 1 Skill, 2 Skill2, 3 Guard, 4 Ultimate, 5 and 6 the first and second assist. An older build refuses a record with 5 or 6 |
 | `=` | a threefold-repetition claim; only ever last |
 | `Rw` / `Rb` | White / Black resigned; only ever last, and either side may send it off turn. A pending battle is dropped from the record. An older build refuses a record that holds one |
 

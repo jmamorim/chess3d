@@ -56,7 +56,18 @@ Strikes hit enemy pieces on the board. Their damage never takes a piece below 1 
 - Each duel ends with VICTORY or DEFEAT from your side against the AI, or the winning colour in hotseat. When a king falls (or on checkmate in a normal game), a VICTORY / DEFEAT screen shows battles won, abilities used and pieces lost per side, with Rematch and Menu buttons.
 - Using an ability resets the repetition count, like a capture.
 
-In a battle, choose a command with 1-4 (5 or U for the Ultimate), the arrow keys and Enter, or the mouse. In battle the AI fires its Ultimate as soon as it is ready; an AI king saves it until it is hurt or debuffed.
+**Reinforcements.** When a battle starts, every friendly piece that attacks the contested square by chess rules joins its side as a reinforcement and gives one assist, usable once in that battle. Guards are counted with the attacker's own square emptied, so a piece lined up behind the attacker joins too; the two fighters don't count. Each side gets at most 2, the most valuable first (queen, rook, bishop, knight, pawn, king). An assist takes the fighter's turn. The supporters are listed under each fighter's HP and dim once used. Roguelike stages have no reinforcements.
+
+| Supporter | Assist | Effect |
+|---|---|---|
+| Pawn | Pike Thrust | 0.8x hit that never misses and goes through guard |
+| Knight | Flank | 1.0x hit, ignores defense, Bleed 1 |
+| Bishop | Blessing | heal 20% of max HP |
+| Rook | Covering Fire | the next hit the fighter takes is halved |
+| Queen | Royal Order | 1.2x hit |
+| King | King's Call | +30 Ultimate charge |
+
+In a battle, choose a command with 1-4 (5 or U for the Ultimate, 6 and 7 for the assists), the arrow keys and Enter, or the mouse. The AI calls a Blessing or Covering Fire when hurt, King's Call when it fills the meter, and a hitting assist now and then. In battle the AI fires its Ultimate as soon as it is ready; an AI king saves it until it is hurt or debuffed.
 
 ## Animations
 

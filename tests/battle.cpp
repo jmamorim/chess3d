@@ -1,6 +1,7 @@
 // Battle-mode rules: fights end, HP stays in range, skills cool down, and stronger pieces win more.
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 #include "battle/battle.hpp"
 #include "chess/chess.hpp"
@@ -579,6 +580,34 @@ int main() {
         Mods doomed;
         doomed.hpPct = -100;
         expect(maxHp(chess::PAWN, doomed) == 1, "maxHp never drops below 1");
+    }
+
+    // Red if an assist can be used twice, Covering Fire fails to halve the next hit, or the AI ignores a heal.
+    {
+        Battle b(chess::KNIGHT, true, maxHp(chess::KNIGHT), chess::ROOK, maxHp(chess::ROOK), 11);
+        b.reinforce(0, 0, chess::BISHOP);
+        expect(b.canUse(Command::Assist1) && !b.canUse(Command::Assist2), "only a filled slot is usable");
+        b.act(Command::Assist1);
+        b.act(Command::Guard);
+        expect(!b.canUse(Command::Assist1) && b.fighter(0).allyUsed[0], "an assist is used once per battle");
+
+        // Same seed; King's Call rolls no dice, so the defender's next hit differs only by the cover.
+        Battle plain(chess::QUEEN, true, maxHp(chess::QUEEN), chess::QUEEN, maxHp(chess::QUEEN), 4);
+        Battle cover = plain;
+        plain.reinforce(0, 0, chess::KING);
+        cover.reinforce(0, 0, chess::ROOK);
+        plain.act(Command::Assist1);
+        cover.act(Command::Assist1);
+        expect(cover.fighter(0).covered, "Covering Fire marks the fighter");
+        const int before = plain.fighter(0).hp;
+        plain.act(Command::Attack);
+        cover.act(Command::Attack);
+        const int lostPlain = before - plain.fighter(0).hp, lostCover = before - cover.fighter(0).hp;
+        expect(lostPlain > 1 && std::abs(lostCover * 2 - lostPlain) <= 1 && !cover.fighter(0).covered, "Covering Fire halves one hit");
+
+        Battle hurt(chess::PAWN, true, 10, chess::PAWN, maxHp(chess::PAWN), 2);
+        hurt.reinforce(0, 0, chess::BISHOP);
+        expect(hurt.aiChoice() == Command::Assist1, "a hurt AI fighter calls the Blessing");
     }
 
     return failures == 0 ? 0 : 1;

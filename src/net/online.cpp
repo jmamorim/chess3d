@@ -191,7 +191,7 @@ void App::onTurn(std::istringstream& in) {
 void App::onCmd(std::istringstream& in) {
     int ply = -1, k = -1, c = -1;
     in >> ply >> k >> c;
-    if (!in || !battle_ || !seated_ || ply != game_.ply() || c < 0 || c > 4) return;
+    if (!in || !battle_ || !seated_ || ply != game_.ply() || c < 0 || c >= battle::kCommandCount) return;
     std::deque<int>& remote = battle_->remote;
     if (k != game_.pendingCommands() + static_cast<int>(remote.size())) return;
     // Look ahead on a copy: whose turn is it once the queued commands are in?

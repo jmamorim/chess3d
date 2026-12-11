@@ -351,6 +351,22 @@ void App::update(float dt) {
         clearSelection();
         if (game_.claimRepetition()) sendTurn(ply(), "=");  // sendTurn does nothing offline
     }
+    if (hintFor_ && !hintShown()) {  // the position moved on
+        hintSearcher_.cancel();
+        hintFor_.reset();
+    }
+    if (IsKeyPressed(KEY_H) && canHint()) {
+        if (hintFor_) {
+            hintSearcher_.cancel();
+            hintFor_.reset();
+        } else {
+            std::vector<uint64_t> hashes;
+            for (const Position& p : game_.history()) hashes.push_back(hashOf(p));
+            hintSearcher_.start(pos(), std::move(hashes), {64, 1000});
+            hintFor_ = game_.encode();
+        }
+    }
+    if (hintSearcher_.running()) hintSearcher_.step(kAiSliceMs);
     if (IsKeyPressed(KEY_A)) {
         autoRotate_ = !autoRotate_;
         if (autoRotate_) faceSideToMove();

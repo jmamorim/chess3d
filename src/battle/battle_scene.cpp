@@ -68,12 +68,14 @@ float App::eventSeconds(const battle::Event& e) {
     return e.kind == battle::Event::Announce || e.kind == battle::Event::Status ? kBattleEventSeconds * 0.65f : kBattleEventSeconds;
 }
 
-// Bottom command menu: a 2x2 grid in battle::Command order, with the Ultimate (4) as a bar above it.
+// Bottom command menu: a 2x2 grid in battle::Command order, the Ultimate (4) as a bar above it and
+// the two reinforcement assists (5, 6) side by side above that.
 Rectangle App::commandRect(int i) const {
-    const float total = fminf(GetScreenWidth() - 32.0f, 920), gap = 8, h = 60, ultH = 40;
+    const float total = fminf(GetScreenWidth() - 32.0f, 920), gap = 8, h = 60, ultH = 40, allyH = 36;
     const float w = (total - gap) / 2;
     const float x0 = (GetScreenWidth() - total) / 2, y0 = GetScreenHeight() - 16 - 2 * h - gap;
     if (i == 4) return {x0, y0 - gap - ultH, total, ultH};
+    if (i >= 5) return {x0 + (i - 5) * (w + gap), y0 - 2 * gap - ultH - allyH, w, allyH};
     return {x0 + (i % 2) * (w + gap), y0 + (i / 2) * (h + gap), w, h};
 }
 
@@ -221,13 +223,18 @@ void App::updateBattle(float dt) {
         return;
     }
     int chosen = -1;
-    // Cursor: 0 1 / 2 3 grid, with the Ultimate bar (4) above the top row.
-    if (b.cursor < 4 && (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT))) b.cursor ^= 1;
-    if (IsKeyPressed(KEY_UP)) b.cursor = b.cursor >= 2 && b.cursor < 4 ? b.cursor - 2 : 4;
-    if (IsKeyPressed(KEY_DOWN)) b.cursor = b.cursor == 4 ? 0 : b.cursor < 2 ? b.cursor + 2 : b.cursor;
+    // Cursor: 0 1 / 2 3 grid, the Ultimate bar (4) above the top row, the assists (5 6) above that.
+    const battle::Fighter& me = fight().fighter(fight().turn());
+    if (b.cursor >= 5 && !me.ally[b.cursor - 5]) b.cursor = 4;
+    const bool sideways = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT);
+    if (sideways && b.cursor < 4) b.cursor ^= 1;
+    else if (sideways && b.cursor >= 5 && me.ally[1]) b.cursor = 11 - b.cursor;
+    if (IsKeyPressed(KEY_UP)) b.cursor = b.cursor == 2 || b.cursor == 3 ? b.cursor - 2 : b.cursor == 4 && me.ally[0] ? 5 : b.cursor >= 5 ? b.cursor : 4;
+    if (IsKeyPressed(KEY_DOWN)) b.cursor = b.cursor >= 5 ? 4 : b.cursor == 4 ? 0 : b.cursor < 2 ? b.cursor + 2 : b.cursor;
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) chosen = b.cursor;
     if (IsKeyPressed(KEY_U)) chosen = 4;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < battle::kCommandCount; ++i) {
+        if (i >= 5 && !me.ally[i - 5]) continue;  // no reinforcement in that slot: no button
         if (IsKeyPressed(KEY_ONE + i)) chosen = i;
         if (CheckCollisionPointRec(cursorPosition(), commandRect(i))) {
             b.cursor = i;
@@ -362,6 +369,21 @@ void App::drawBattle() {
                       charge >= 1 ? mix(kUltimate, RAYWHITE, 0.5f + 0.5f * sinf(static_cast<float>(GetTime()) * 8)) : kUltimate);
         const char* hp = TextFormat("%d/%d", b.shownHp[i], max);
         DrawText(hp, static_cast<int>(p.x) - MeasureText(hp, 16) / 2, static_cast<int>(p.y - 4), 16, RAYWHITE);
+        // Reinforcements under the HP: lit until their assist is used.
+        if (f.ally[0]) {
+            std::string names[battle::kAssistSlots];
+            int total = MeasureText("+ ", 16);
+            for (int k = 0; k < battle::kAssistSlots; ++k)
+                if (f.ally[k]) total += MeasureText((names[k] = std::string(k ? "  " : "") + battle::statsOf(f.ally[k]).name).c_str(), 16);
+            int nx = static_cast<int>(p.x) - total / 2;
+            DrawText("+ ", nx, static_cast<int>(p.y + 14), 16, kAlly);
+            nx += MeasureText("+ ", 16);
+            for (int k = 0; k < battle::kAssistSlots; ++k) {
+                if (!f.ally[k]) continue;
+                DrawText(names[k].c_str(), nx, static_cast<int>(p.y + 14), 16, f.allyUsed[k] ? Fade(kAlly, 0.3f) : kAlly);
+                nx += MeasureText(names[k].c_str(), 16);
+            }
+        }
         // Buffs on one line, debuffs (with turns left) on the line above.
         std::string buffs, debuffs;
         if (f.guard == 2) buffs += "BULWARK  ";
@@ -413,13 +435,23 @@ void App::drawBattle() {
     // Command menu.
     const bool live = awaitingHuman();
     const battle::Fighter& actor = fight().fighter(fight().turn());
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < battle::kCommandCount; ++i) {
+        if (i >= 5 && !actor.ally[i - 5]) continue;
         const Rectangle r = commandRect(i);
         const bool usable = fight().canUse(static_cast<battle::Command>(i));
         const bool hot = live && i == b.cursor && usable;
-        const Color accent = i == 4 ? kUltimate : kSelect;
+        const Color accent = i == 4 ? kUltimate : i >= 5 ? kAlly : kSelect;
         DrawRectangleRounded(r, 0.2f, 6, hot ? mix(kPanel, accent, 0.35f) : kPanel);
         const Color text = !live ? Fade(RAYWHITE, 0.35f) : usable ? RAYWHITE : Fade(RAYWHITE, 0.4f);
+        if (i >= 5) {
+            const int ally = actor.ally[i - 5];
+            DrawRectangleRoundedLinesEx(r, 0.2f, 6, 2, hot || (live && usable) ? kAlly : Fade(kPanelEdge, live ? 1.0f : 0.35f));
+            std::string label = TextFormat("%d  %s (%s)", i + 1, battle::assistOf(ally).name, battle::statsOf(ally).name);
+            const std::string more = usable ? std::string("  -  ") + battle::assistOf(ally).info : std::string("  (used)");
+            if (MeasureText((label + more).c_str(), 18) < r.width - 28) label += more;  // narrow window: name only
+            DrawText(label.c_str(), static_cast<int>(r.x + 14), static_cast<int>(r.y + 9), 18, text);
+            continue;
+        }
         if (i == 4) {
             // The bar fills as the fighter charges; full, it glows.
             const float k = static_cast<float>(actor.charge) / battle::kUltimateCharge;

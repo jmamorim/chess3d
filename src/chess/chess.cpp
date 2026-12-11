@@ -55,9 +55,12 @@ Position Position::fromFen(const std::string& fen) {
     return p;
 }
 
-bool Position::attacked(int s, Side by) const {
+namespace {
+// Calls found(square) for each piece of `by` attacking s, until found returns true; returns whether one did.
+template <class Found>
+bool scanAttackers(const Position& p, int s, Side by, Found found) {
     const int f = fileOf(s), r = rankOf(s), sg = sign(by);
-    auto is = [&](int ff, int rr, int type) { return onBoard(ff, rr) && sq[rr * 8 + ff] == sg * type; };
+    auto is = [&](int ff, int rr, int type) { return onBoard(ff, rr) && p.sq[rr * 8 + ff] == sg * type && found(rr * 8 + ff); };
 
     // A pawn of colour `by` attacks diagonally forward, so look one rank "behind" s.
     if (is(f - 1, r - sg, PAWN) || is(f + 1, r - sg, PAWN)) return true;
@@ -67,15 +70,29 @@ bool Position::attacked(int s, Side by) const {
     auto slide = [&](const int (&dirs)[4][2], int type) {
         for (auto& d : dirs) {
             for (int ff = f + d[0], rr = r + d[1]; onBoard(ff, rr); ff += d[0], rr += d[1]) {
-                int8_t p = sq[rr * 8 + ff];
-                if (p == EMPTY) continue;
-                if (p == sg * type || p == sg * QUEEN) return true;
+                int8_t q = p.sq[rr * 8 + ff];
+                if (q == EMPTY) continue;
+                if ((q == sg * type || q == sg * QUEEN) && found(rr * 8 + ff)) return true;
                 break;
             }
         }
         return false;
     };
     return slide(kRookDirs, ROOK) || slide(kBishopDirs, BISHOP);
+}
+}  // namespace
+
+bool Position::attacked(int s, Side by) const {
+    return scanAttackers(*this, s, by, [](int) { return true; });
+}
+
+std::vector<int> Position::attackers(int s, Side by) const {
+    std::vector<int> out;
+    scanAttackers(*this, s, by, [&](int from) {
+        out.push_back(from);
+        return false;
+    });
+    return out;
 }
 
 int Position::kingSquare(Side c) const {

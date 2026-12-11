@@ -119,6 +119,19 @@ int main() {
         expect(legalIn(idle, search(idle)), "search through passes returns a legal move");
     }
 
+    // Advantage graph. Red if the sign follows the side to move instead of White, or a mate isn't the cap.
+    {
+        const Position start = Position::start();
+        const Position queenUpW = Position::fromFen("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        const Position queenUpB = Position::fromFen("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1");
+        const Position foolsMate = Position::fromFen("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3");
+        std::vector<int> v;
+        for (const Position& p : {start, queenUpW, queenUpB, foolsMate}) v.push_back(whiteAdvantage(p));
+        expect(v[0] > -100 && v[0] < 100, "the start is about even");
+        expect(v[1] > 500 && v[2] > 500, "a queen up is White's advantage whoever is to move");
+        expect(v[3] == -kAdvantageCap, "White mated is the bottom of the graph");
+    }
+
     std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -173,6 +173,10 @@ int Battle::hit(std::vector<Event>& out, int actor, float power, bool pierce, fl
     float taken = raw;
     if (guard == 1) taken *= 0.5f;
     if (guard == 2) taken *= 0.25f;
+    if (f_[target].covered) {
+        taken *= 0.5f;
+        f_[target].covered = false;
+    }
     const int dmg = std::min(f_[target].hp, std::max(1, static_cast<int>(std::lround(taken))));
     lose(target, dmg);
     gain(actor, 3 * dmg);
@@ -402,6 +406,35 @@ std::vector<Event> Battle::act(Command c) {
             }
             self.charge = 0;  // after the hits, so their charge gain doesn't carry over
             break;
+        case Command::Assist1:
+        case Command::Assist2: {
+            const int k = static_cast<int>(c) - static_cast<int>(Command::Assist1);
+            const int ally = self.ally[k];
+            self.allyUsed[k] = true;
+            push(out, {Event::Announce, me, 1 - me, 0, false, {},
+                       who + "'s " + statsOf(ally).name + " joins in: " + assistOf(ally).name + "!"});
+            switch (ally) {
+                case 1: hit(out, me, 0.8f, false, 0.0f, true); break;
+                case 2:
+                    if (hit(out, me, 1.0f, true, 0.05f) > 0) applyStatus(out, me, 1 - me, Status::Bleed, 1);
+                    break;
+                case 3: {
+                    const int amount = heal(20);
+                    push(out, {Event::Heal, me, me, amount, false, {}, who + " is blessed and recovers " + std::to_string(amount) + " HP."});
+                    break;
+                }
+                case 4:
+                    self.covered = true;
+                    push(out, {Event::Guard, me, me, 0, false, {}, who + " is under covering fire.", "COVERED"});
+                    break;
+                case 5: hit(out, me, 1.2f, false, 0.05f); break;
+                default:
+                    gain(me, 30);
+                    push(out, {Event::Guard, me, me, 0, false, {}, who + " is rallied by its king: +30 charge.", "CHARGED"});
+                    break;
+            }
+            break;
+        }
     }
     endTurn(c);
     return out;
@@ -415,6 +448,16 @@ Command Battle::aiChoice() {
     if (canUse(Command::Ultimate)) {
         const bool debuffed = dot || has(Status::AtkDown) || has(Status::DefDown);
         if (self.type != 6 || hpFrac < 0.6f || debuffed) return Command::Ultimate;
+    }
+    // Reinforcements: a heal or cover when hurt, a meter boost that unlocks the Ultimate, a hit now and then.
+    for (Command c : {Command::Assist1, Command::Assist2}) {
+        if (!canUse(c)) continue;
+        switch (self.ally[static_cast<int>(c) - static_cast<int>(Command::Assist1)]) {
+            case 3: if (hpFrac < 0.6f) return c; break;
+            case 4: if (hpFrac < 0.5f && !self.covered) return c; break;
+            case 6: if (self.charge + 30 >= kUltimateCharge) return c; break;
+            default: if (unit(aiRng_) < 0.35f) return c; break;
+        }
     }
     const bool ready1 = canUse(Command::Skill), ready2 = canUse(Command::Skill2);
     switch (self.type) {
@@ -489,6 +532,19 @@ int healAmount(const std::array<int8_t, 64>& board, const Units& units, int s, i
 }
 
 }  // namespace
+
+const Ability& assistOf(int type) {
+    static constexpr Ability kAssists[7] = {
+        {"-", "-"},
+        {"Pike Thrust", "0.8x hit: never misses, goes through guard"},
+        {"Flank", "1.0x hit, ignores defense, Bleed 1"},
+        {"Blessing", "heal 20% of max HP"},
+        {"Covering Fire", "the next hit you take is halved"},
+        {"Royal Order", "1.2x hit"},
+        {"King's Call", "+30 Ultimate charge"},
+    };
+    return kAssists[std::clamp(type, 0, 6)];
+}
 
 const Ability& abilityOf(int type, int which) {
     const int t = std::clamp(type, 0, 6);

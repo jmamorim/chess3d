@@ -44,6 +44,8 @@ inline const Color kWhitePiece{236, 228, 210, 255};
 inline const Color kBlackPiece{48, 44, 52, 255};
 inline const Color kSelect{240, 210, 70, 255};
 inline const Color kCheck{220, 60, 50, 255};
+inline const Color kHint{90, 200, 255, 255};  // the H hint, on the board and in the HUD
+inline const Color kAlly{120, 220, 150, 255};  // battle reinforcements
 inline const Color kHeal{90, 210, 120, 255};
 inline const Color kCurse{230, 120, 40, 255};  // debuffs: burn, bleed, exposed, weakened
 inline const Color kPanel{24, 26, 48, 235};
@@ -79,6 +81,8 @@ private:
     bool battleMode_ = false;  // menu toggle; applies from the next new game
     int lastMode_ = kHotseat;  // for Rematch
     float endT_ = 0;                          // seconds the end screen has been up
+    std::vector<int> advantage_;              // end-screen graph: White's advantage per position
+    std::string advantageKey_;                // the record it was computed for
     struct BoardPopup {
         int square;
         std::string text;
@@ -144,6 +148,8 @@ private:
     bool menuOpen_ = true, gameStarted_ = false;
     bool confirmResign_ = false;
     Searcher searcher_;
+    Searcher hintSearcher_;  // H: the engine's suggestion for the player, separate from the AI's own search
+    std::optional<std::string> hintFor_;  // the record the hint was asked for (empty at the start); stale for any other
     bool aiStarted_ = false;
 
     // Online play (web only). The room code is also the page's #fragment, so the URL is the invite.
@@ -207,6 +213,12 @@ private:
 
     bool canResign() const { return gameStarted_ && !game_.rogue() && !gameOver() && (!online_ || seated_); }
     int resignSide() const { return vsAi_ || online_ ? human_ : pos().side; }  // hotseat: the side to move
+    // Classic offline games only: no help online, and the engine knows nothing of battles or stages.
+    bool canHint() const {
+        return gameStarted_ && !online_ && !game_.rogue() && !game_.battleGame() && !gameOver() && !inputLocked() && !game_.legal().empty();
+    }
+    bool hintShown() const { return hintFor_ && *hintFor_ == game_.encode(); }
+    bool hintReady() const { return hintShown() && !hintSearcher_.running(); }
     bool canClaimDraw() const { return !gameOver() && !inputLocked() && game_.reps() >= 3; }
 
     bool ownPiece(int s) const { return s >= 0 && pos().sq[s] != EMPTY && sideOf(pos().sq[s]) == pos().side; }
@@ -344,6 +356,8 @@ private:
     static std::string buffTags(uint8_t b);
     void drawActionPanel();
     void drawEndScreen();
+    void drawHint();
+    void drawAdvantage(Rectangle r, float k);
     void drawHud();
     void drawMenu();
     void drawCodeInput();

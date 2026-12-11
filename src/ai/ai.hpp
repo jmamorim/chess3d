@@ -31,6 +31,7 @@ public:
     bool running() const { return running_; }
     Move best() const { return best_; }
     int depth() const { return completedDepth_; }
+    int score() const { return lastRootBest_; }  // of the last completed iteration, side to move's view
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -68,5 +69,10 @@ private:
 
 uint64_t hashOf(const Position& p);
 int evaluate(const Position& p);  // centipawns, from the side to move's point of view
+
+// A shallow search of a position, in centipawns from White's point of view, clamped to
+// +-kAdvantageCap (a mate counts as the cap). For the end screen's advantage graph.
+constexpr int kAdvantageCap = 1500;
+int whiteAdvantage(const Position& p, int depth = 2);
 
 }  // namespace chess

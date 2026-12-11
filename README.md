@@ -1,6 +1,6 @@
 # chess3d
 
-A 3D chess prototype in C++17 with [raylib](https://www.raylib.com/) 5.5. Play hotseat, against a built-in AI (Easy / Medium / Hard), or online against a friend (web build only), with the full rules: castling, en passant, promotion (pick the piece from a 3D picker above the square), check, checkmate, stalemate and draw by repetition (claimable on the third occurrence, automatic on the fifth). The pieces are generated in code as lathe profiles plus boxes, so there are no asset files.
+A 3D chess prototype in C++17 with [raylib](https://www.raylib.com/) 5.5. Play hotseat, against a built-in AI (Easy / Medium / Hard), or online against a friend (web build only), with the full rules: castling, en passant, promotion (pick the piece from a 3D picker above the square), check, checkmate, stalemate and draw by repetition (claimable on the third occurrence, automatic on the fifth). A won game ends on an advantage graph: the AI scores every position, the graph sweeps in move by move, marks the biggest swing, and reads out any move you hover (classic games only, as the engine doesn't know battle HP). The pieces are generated in code as lathe profiles plus boxes, so there are no asset files.
 
 ## Build (desktop)
 
@@ -41,7 +41,7 @@ In the menu, **Create room** gives you a random colour and a 4-letter code; the 
 
 ## Battle mode
 
-Turn on **Battle mode** in the menu before starting a hotseat, vs-AI or online game. Every capture becomes a turn-based duel in an arena (Attack, two skills, Guard, an Ultimate), pieces carry damage between battles, check rules are off and a game ends when a king dies. On the board, selected pieces can use a support ability or a strike instead of moving. Piece stats, abilities, effects and AI behaviour: [docs/battle-mode.md](docs/battle-mode.md).
+Turn on **Battle mode** in the menu before starting a hotseat, vs-AI or online game. Every capture becomes a turn-based duel in an arena (Attack, two skills, Guard, an Ultimate), the pieces guarding the square join in with one-shot assists, pieces carry damage between battles, check rules are off and a game ends when a king dies. On the board, selected pieces can use a support ability or a strike instead of moving. Piece stats, abilities, effects and AI behaviour: [docs/battle-mode.md](docs/battle-mode.md).
 
 ## Controls
 
@@ -55,6 +55,7 @@ Turn on **Battle mode** in the menu before starting a hotseat, vs-AI or online g
 | E | use the selected piece's support ability (battle mode) |
 | Q | use the selected piece's strike (battle mode) |
 | D | claim a draw on threefold repetition |
+| H | show (or hide) the engine's suggested move (classic offline games) |
 | X | resign, after a confirm (not in roguelike stages) |
 | U / Backspace | undo (against the AI: your last move and its reply; not online) |
 | C | copy the room link (online) |

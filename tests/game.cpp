@@ -48,7 +48,7 @@ void takeTurn(Game& g, std::mt19937& rng) {
         return;
     }
     g.begin(m);
-    for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % 5));
+    for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % battle::kCommandCount));
     g.finishBattle();
 }
 
@@ -124,8 +124,8 @@ int main() {
                     continue;
                 }
                 g.begin(m);
-                g.command(static_cast<battle::Command>(rng() % 5));
-                g.command(static_cast<battle::Command>(rng() % 5));
+                g.command(static_cast<battle::Command>(rng() % battle::kCommandCount));
+                g.command(static_cast<battle::Command>(rng() % battle::kCommandCount));
                 if (g.pending()->over()) {
                     g.finishBattle();
                     continue;
@@ -187,6 +187,31 @@ int main() {
         expect(b.replay("") && b.ply() == 0, "an empty record replays to the start");
     }
 
+    // Red if reinforcements pick the wrong guards (D-0030), or assist digits fail to replay.
+    {
+        Game g;
+        g.reset(true, 5);
+        // 1. e4 d5 2. Qf3 a6 3. c4 a5 4. Nc3 a4: the queen (behind e4), the c4 pawn and the c3 knight guard d5.
+        expect(g.replay("e2e4 d7d5 d1f3 a7a6 c2c4 a6a5 b1c3 a5a4"), "reinforcement setup replays");
+        const int e4 = 28, d5 = 35, f3 = 21, c3 = 18, d8 = 59;
+        expect(g.guards(e4, d5, 0) == std::vector<int>{f3, c3}, "the two most valuable guards join, the queen through the attacker's square");
+        expect(g.guards(e4, d5, 1) == std::vector<int>{d8}, "the defender's queen guards d5");
+        chess::Move m{};
+        for (const chess::Move& c : g.legal())
+            if (c.from == e4 && c.to == d5) m = c;
+        const battle::Battle& b = g.begin(m);
+        expect(b.fighter(0).ally[0] == chess::QUEEN && b.fighter(0).ally[1] == chess::KNIGHT && b.fighter(1).ally[0] == chess::QUEEN &&
+                   b.fighter(1).ally[1] == 0,
+               "the battle gets one assist per guard");
+        g.command(battle::Command::Assist1);
+        for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(g.aiCommand());
+        g.finishBattle();
+        Game r;
+        r.reset(true, 5);
+        expect(g.encode().find(":5") != std::string::npos && r.replay(g.encode()) && sameState(g, r), "an assist digit replays to the same state");
+        expect(!r.replay("e2e4 d7d5 e4d5:7") && !r.pending(), "a digit past the assists is refused");
+    }
+
     // Red if undo misses a part of the state a turn changes (units, position, token list).
     {
         bool ok = true;
@@ -221,7 +246,7 @@ int main() {
                 const chess::Position before = g.pos();
                 const int cap = capturedSquare(m);
                 g.begin(m);
-                for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % 5));
+                for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % battle::kCommandCount));
                 const bool defenderWon = g.pending()->winner() == 1;
                 const int left = g.pending()->fighter(1).hp;
                 g.finishBattle();
@@ -263,7 +288,7 @@ int main() {
                 a.begin(m);
                 b.begin(m);
                 std::vector<battle::Command> cmds;
-                for (int i = 0; i < 300; ++i) cmds.push_back(static_cast<battle::Command>(rng() % 5));
+                for (int i = 0; i < 300; ++i) cmds.push_back(static_cast<battle::Command>(rng() % battle::kCommandCount));
                 for (size_t i = 0; i < cmds.size() && !a.pending()->over(); ++i) {
                     b.aiCommand();
                     a.command(cmds[i]);
@@ -332,7 +357,7 @@ int main() {
         const auto fight = [](Game& g, const chess::Move& m, uint32_t seed) {
             std::mt19937 rng(seed);
             g.begin(m);
-            for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % 5));
+            for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % battle::kCommandCount));
             g.finishBattle();
         };
         const auto moveOf = [](const Game& g, int from, int to) {
@@ -445,7 +470,7 @@ int main() {
         const auto fight = [](Game& g, const chess::Move& m, uint32_t seed) {
             std::mt19937 rng(seed);
             g.begin(m);
-            for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % 5));
+            for (int i = 0; i < 500 && !g.pending()->over(); ++i) g.command(static_cast<battle::Command>(rng() % battle::kCommandCount));
             g.finishBattle();
         };
         const auto moveOf = [](const Game& g, int from, int to) {

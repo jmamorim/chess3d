@@ -58,6 +58,8 @@ struct Position {
     std::vector<Move> pseudoLegalMoves() const;
     Position apply(const Move& m) const;
     bool attacked(int square, Side by) const;
+    // Every square holding a piece of `by` that attacks `square` (pins ignored).
+    std::vector<int> attackers(int square, Side by) const;
     bool inCheck(Side c) const;
     int kingSquare(Side c) const;
     PositionKey key() const;

@@ -131,6 +131,66 @@ std::array<App::SideStats, 2> App::gameStats() const {
     return st;
 }
 
+// White's advantage over the game: light above the midline, dark below. It sweeps in left to
+// right, then marks the move that lost the most for its mover; hovering reads out any move.
+void App::drawAdvantage(Rectangle r, float k) {
+    const std::string key = game_.encode();
+    if (key != advantageKey_) {  // a new finished game (or one changed by undo)
+        advantage_.clear();
+        advantageKey_ = key;
+    }
+    const int n = static_cast<int>(game_.history().size()) + 1;  // every position, the final one included
+    // A few positions per frame (~8 ms), so a long game never stalls the end screen; the graph draws in as it goes.
+    const double t0 = GetTime();
+    while (static_cast<int>(advantage_.size()) < n && GetTime() - t0 < 0.008) {
+        const size_t i = advantage_.size();
+        advantage_.push_back(whiteAdvantage(i < game_.history().size() ? game_.history()[i] : pos()));
+    }
+    const std::vector<int>& v = advantage_;
+    const bool done = static_cast<int>(v.size()) == n;
+    const auto height = [&](float cp) { return cp / (fabsf(cp) + 400.0f) * (r.height / 2 - 2); };  // saturates
+    const auto at = [&](float t) {  // t in [0, n-1]
+        const int a = std::min(static_cast<int>(t), static_cast<int>(v.size()) - 2);
+        return static_cast<float>(v[a]) + (v[a + 1] - v[a]) * (t - a);
+    };
+    const float mid = r.y + r.height / 2;
+    DrawRectangleRec(r, Fade(BLACK, 0.35f * k));
+    const float computed = v.size() < 2 ? 0 : (v.size() - 1) * (r.width - 1) / static_cast<float>(n - 1);
+    const float shown = std::min(Clamp((endT_ - kEndFadeSeconds) / 1.2f, 0, 1) * r.width, done ? r.width : computed);
+    for (int px = 0; px < static_cast<int>(shown); ++px) {
+        const float h = height(at(px * (n - 1) / fmaxf(1, r.width - 1)));
+        const Color c = h > 0 ? Fade(RAYWHITE, 0.85f * k) : Fade(Color{90, 90, 104, 255}, k);
+        DrawLineV({r.x + px + 0.5f, mid}, {r.x + px + 0.5f, mid - h}, c);
+    }
+    DrawLineEx({r.x, mid}, {r.x + r.width, mid}, 1, Fade(kSelect, 0.5f * k));
+    DrawText("Advantage", static_cast<int>(r.x), static_cast<int>(r.y) - 18, 16, Fade(RAYWHITE, 0.5f * k));
+
+    // The biggest swing: the move after which its own side's advantage fell the most.
+    int worst = -1, drop = 200;  // below 2 pawns it's noise at this depth
+    for (int i = 0; done && i + 1 < n; ++i) {
+        const int d = game_.history()[i].side == White ? v[i] - v[i + 1] : v[i + 1] - v[i];
+        if (d > drop) drop = d, worst = i;
+    }
+    const auto xOf = [&](int i) { return r.x + i * (r.width - 1) / static_cast<float>(n - 1); };
+    const auto cpText = [](int cp) {
+        return abs(cp) >= kAdvantageCap ? (cp > 0 ? "White mates" : "Black mates") : TextFormat("%+.1f", cp / 100.0f);
+    };
+    const char* caption = nullptr;
+    const Vector2 mouse = cursorPosition();
+    if (CheckCollisionPointRec(mouse, r) && shown >= r.width) {
+        const int i = static_cast<int>(roundf((mouse.x - r.x) / fmaxf(1, r.width - 1) * (n - 1)));
+        DrawLineEx({xOf(i), r.y}, {xOf(i), r.y + r.height}, 1, Fade(kSelect, k));
+        caption = i == 0 ? TextFormat("Start: %s", cpText(v[0]))
+                         : TextFormat("Move %d %s %s: %s", (i - 1) / 2 + 1, game_.history()[i - 1].side == White ? "White" : "Black",
+                                      toUci(game_.moves()[i - 1]).c_str(), cpText(v[i]));
+    } else if (worst >= 0 && xOf(worst + 1) - r.x <= shown) {
+        DrawCircleV({xOf(worst + 1), mid - height(static_cast<float>(v[worst + 1]))}, 4, Fade(kCheck, k));
+        caption = TextFormat("Biggest swing: move %d, %s %s (%+.1f)", worst / 2 + 1, game_.history()[worst].side == White ? "White" : "Black",
+                             toUci(game_.moves()[worst]).c_str(), (game_.history()[worst].side == White ? -drop : drop) / 100.0f);
+    }
+    if (caption) DrawText(caption, static_cast<int>(r.x + (r.width - MeasureText(caption, 16)) / 2), static_cast<int>(r.y + r.height + 6), 16, Fade(RAYWHITE, 0.7f * k));
+}
+
 void App::drawHpBar(float x, float y, float w, float h, int hp, int max) const {
     const float frac = Clamp(static_cast<float>(hp) / fmaxf(1.0f, static_cast<float>(max)), 0, 1);
     const Color fill = frac > 0.5f ? kHeal : frac > 0.25f ? kSelect : kCheck;
@@ -235,6 +295,9 @@ void App::drawEndScreen() {
     }
     row(i++, "Pieces lost", st[White].piecesLost, st[Black].piecesLost);
     centered(TextFormat("%d turns played", static_cast<int>(game_.moves().size())), rowY + 30 + i * 28 + 8, 18, Fade(RAYWHITE, 0.6f));
+    // Chess positions only: the engine knows nothing of battle HP or stage rules.
+    if (!game_.battleGame() && !game_.rogue() && game_.moves().size() >= 2)
+        drawAdvantage({static_cast<float>(labelX), static_cast<float>(rowY + 30 + i * 28 + 40), static_cast<float>(tableW), 56}, k);
 
     const Vector2 mouse = cursorPosition();
     for (const Button& b : endButtons()) {
@@ -293,9 +356,13 @@ void App::drawHud() {
         DrawText("Choose a promotion piece  (Esc or click elsewhere to cancel)", 12, GetScreenHeight() - 56, 18, kSelect);
     else if (canClaimDraw())
         DrawText("Threefold repetition - press D to claim a draw", 12, GetScreenHeight() - 56, 18, kSelect);
+    else if (hintShown())
+        DrawText(hintReady() ? TextFormat("Hint: %s   (H to hide)", toUci(hintSearcher_.best()).c_str()) : "Looking for a hint...", 12,
+                 GetScreenHeight() - 56, 18, kHint);
 
     const char* help = TextFormat("LMB select/move   %sRMB drag orbit   Wheel zoom   %s%s   F flip   A auto-rotate [%s]",
-                                  game_.battleGame() ? "E ability  Q strike   " : "", online_ || game_.rogue() ? "" : "U undo   ",
+                                  game_.battleGame() ? "E ability  Q strike   " : "",
+                                  online_ || game_.rogue() ? "" : game_.battleGame() ? "U undo   " : "U undo   H hint   ",
                                   game_.rogue() ? "Esc menu" : "R new game", autoRotate_ ? "on" : "off");
     DrawText(help, 12, GetScreenHeight() - 28, 16, Fade(RAYWHITE, 0.55f));
 

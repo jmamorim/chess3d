@@ -2,7 +2,7 @@
 
 Status: implemented (menu, deploy, stage, shop, summary and saving). Numbers are starting values to tune after playtesting.
 
-Roguelike is built on top of battle mode: everything in [battle-mode.md](battle-mode.md) applies unchanged. That covers duels on every capture with all skills and Ultimates, status effects, persistent damage, and board abilities and strikes with their cooldowns. Roguelike only adds the run around it (stages, gold, shop, items, relics), and its items and relics modify those battle-mode stats and abilities.
+Roguelike is built on top of battle mode: everything in [battle-mode.md](battle-mode.md) applies unchanged. That covers duels on every capture with all skills and Ultimates, status effects, persistent damage, and board abilities and strikes with their cooldowns. The one exception is reinforcements: stages have none, so the run's balance stays as tuned (D-0030). Roguelike only adds the run around it (stages, gold, shop, items, relics), and its items and relics modify those battle-mode stats and abilities.
 
 ## Run loop
 

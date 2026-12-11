@@ -1,4 +1,5 @@
 // Checks the repetition key: which positions count as "the same" (FIDE art. 9.2).
+#include <algorithm>
 #include <cstdio>
 
 #include "chess/chess.hpp"
@@ -85,6 +86,15 @@ int main() {
         expect(promos(early, 40, 48) == 4, "early promotion: a white pawn reaching rank 7 promotes");
         early.side = Black;
         expect(promos(early, 16, 8) == 0, "early promotion is white only");
+    }
+
+    // Red if attackers() misses a piece, or sees through the first piece on a line.
+    {
+        const chess::Position p = chess::Position::fromFen("4k3/8/8/3p4/4P3/8/3R4/3RK3 w - - 0 1");
+        std::vector<int> a = p.attackers(35, chess::White);  // d5
+        std::sort(a.begin(), a.end());
+        expect(a == std::vector<int>{11, 28}, "the e4 pawn and the d2 rook attack d5; the d1 rook behind it does not");
+        expect(p.attacked(35, chess::White) && !p.attacked(19, chess::Black), "attacked() still agrees");
     }
 
     std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
