@@ -33,11 +33,11 @@ python3 -m http.server -d build-web   # open http://localhost:8000
 | Medium | depth 4, then a random move within 45 cp of the best | ~1430 (1390–1480) |
 | Hard | as deep as fits in 1.5 s, always the best move | ~1900 (1850–1950) |
 
-Measured in November 2026 on a desktop CPU over 200 games per level against Stockfish 19 with `UCI_LimitStrength`. Stockfish played at 20 s + 0.2 s, and the games started from 24 short openings with each colour. The numbers are on Stockfish's computer rating scale (CCRL-anchored) at a faster time control than it is calibrated for, so treat them as rough, not as human or FIDE ratings. In the browser, Hard searches less deeply in its 1.5 s and plays somewhat weaker.
+Measured in November 2026 on a desktop CPU over 200 games per level against Stockfish 19 with `UCI_LimitStrength`. Stockfish played at 20 s + 0.2 s, and the games started from 24 short openings with each colour. The numbers are on Stockfish's computer rating scale (CCRL-anchored) at a faster time control than it is calibrated for, so treat them as rough, not as human or FIDE ratings. This was a one-off measurement: the match harness is not in the repo, so the numbers can't be reproduced from it. In the browser, Hard searches less deeply in its 1.5 s and plays somewhat weaker.
 
 ## Online play (web only)
 
-In the menu, **Create room** gives you a random colour and a 4-letter code; the page address becomes `…/chess3d/#CODE`. Send that link (press C to copy it) or the code; your friend opens the link or picks **Join room** and types the code. The browsers connect directly over WebRTC through [PeerJS](https://peerjs.com/), so there is no game server, and each keeps the room's turns in `localStorage` so a reload puts you back in your seat. Details and the wire protocol: [docs/online.md](docs/online.md).
+In the menu, **Create room** gives you a random colour and a 4-letter code; the page address becomes `…/chess3d/#CODE`. Send that link (press C to copy it) or the code; your friend opens the link or picks **Join room** and types the code. The browsers connect directly over WebRTC through [PeerJS](https://peerjs.com/), so there is no game server, and each keeps the room's turns in `localStorage` so a reload puts you back in your seat. Players behind strict NATs may fail to connect, because no TURN relay is configured; this is a known limitation. Details and the wire protocol: [docs/online.md](docs/online.md).
 
 ## Battle mode
 
@@ -55,6 +55,7 @@ Turn on **Battle mode** in the menu before starting a hotseat, vs-AI or online g
 | E | use the selected piece's support ability (battle mode) |
 | Q | use the selected piece's strike (battle mode) |
 | D | claim a draw on threefold repetition |
+| X | resign, after a confirm (not in roguelike stages) |
 | U / Backspace | undo (against the AI: your last move and its reply; not online) |
 | C | copy the room link (online) |
 | R | new game menu (Esc returns to the game) |

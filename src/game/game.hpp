@@ -70,6 +70,9 @@ public:
     int winner() const;  // -1 none, else the winning chess::Side value
     // Threefold-repetition draw; recorded as a final "=" token. False when no claim is possible.
     bool claimRepetition();
+    // `side` gives up; recorded as a final "Rw"/"Rb" token. Drops a pending battle. False once over, and in a stage.
+    bool resign(int side);
+    int resigned() const { return resigned_; }  // -1 none, else the side that resigned
     chess::Move find(const std::string& uci) const;  // from = -1 when not in legal()
 
     bool startsBattle(const chess::Move& m) const { return battleGame_ && (m.flags & chess::CAPTURE); }
@@ -102,7 +105,7 @@ private:
     void tallyRemoved(int s);
     bool owns(int s) const;
     int piecesOf(int side) const;
-    bool applyToken(const std::string& t, const std::function<bool()>& allowed);
+    bool applyToken(const std::string& t, const std::function<bool(int who)>& allowed);
     int actor() const;  // side making the next action: the fighter on turn, else the side to move
 
     chess::Position pos_ = chess::Position::start();
@@ -127,6 +130,7 @@ private:
     chess::Move pendingMove_;
     std::string pendingCmds_;
     bool claimed_ = false;
+    int resigned_ = -1;
 };
 
 }  // namespace game

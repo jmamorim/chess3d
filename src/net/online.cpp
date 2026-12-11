@@ -160,6 +160,13 @@ void App::onTurn(std::istringstream& in) {
         saveRoom();
         if (fight().over()) finishBattle();
     }
+    if (token == "Rw" || token == "Rb") {  // the opponent may resign on our turn or mid-battle
+        const int who = token[1] == 'w' ? White : Black;
+        if (!seated_ || ply != game_.ply() || who == human_ || !game_.resign(who)) return;
+        afterResign();
+        saveRoom();
+        return;
+    }
     if (!seated_ || ply != game_.ply() || pos().side == human_ || game_.pending() || gameOver()) return;
     const size_t colon = token.find(':'), bang = token.find('!');
     if (token == "=") {

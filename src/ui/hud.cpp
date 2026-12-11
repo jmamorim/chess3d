@@ -205,6 +205,7 @@ void App::drawEndScreen() {
     DrawText(title, cx - MeasureText(title, size) / 2 + 4, top + 4, size, Fade(BLACK, 0.6f * k));
     centered(title, top, size, personal && !victory ? kCheck : kSelect);
     const char* reason = game_.rogue() ? (won == White ? TextFormat("Stage cleared  +%d gold", stageGold_) : "Your army has fallen")
+                         : game_.resigned() >= 0 ? TextFormat("%s resigned", game_.resigned() == White ? "White" : "Black")
                          : game_.kingDead() ? TextFormat("The %s king has fallen in battle", won == White ? "black" : "white")
                                    : TextFormat("Checkmate - %s wins", won == White ? "White" : "Black");
     centered(reason, top + size + 10, 24, RAYWHITE);
@@ -254,6 +255,10 @@ void App::drawHud() {
     if (game_.rogue() && game_.over()) {
         text = game_.winner() == White ? "Stage cleared" : "Your army has fallen";
         color = kSelect;
+    } else if (game_.resigned() >= 0) {
+        text = TextFormat("%s resigned - %s wins", game_.resigned() == White ? "White" : "Black",
+                          game_.resigned() == White ? "Black" : "White");
+        color = kSelect;
     } else if (game_.kingDead()) {
         const char* fallen = pos().kingSquare(White) < 0 ? "White" : "Black";
         text = TextFormat("The %s king has fallen - %s wins", fallen, fallen[0] == 'W' ? "Black" : "White");
@@ -293,6 +298,39 @@ void App::drawHud() {
                                   game_.battleGame() ? "E ability  Q strike   " : "", online_ || game_.rogue() ? "" : "U undo   ",
                                   game_.rogue() ? "Esc menu" : "R new game", autoRotate_ ? "on" : "off");
     DrawText(help, 12, GetScreenHeight() - 28, 16, Fade(RAYWHITE, 0.55f));
+
+    if (canResign()) {
+        const Rectangle r = resignButton();
+        const bool hover = CheckCollisionPointRec(cursorPosition(), r);
+        DrawRectangleRec(r, Fade(BLACK, hover ? 0.75f : 0.55f));
+        DrawRectangleLinesEx(r, 1, Fade(kCheck, hover ? 1.0f : 0.6f));
+        const char* label = "Resign (X)";
+        DrawText(label, static_cast<int>(r.x + (r.width - MeasureText(label, 18)) / 2), static_cast<int>(r.y + 11), 18, RAYWHITE);
+    }
+}
+
+Rectangle App::resignButton() const {
+    return {GetScreenWidth() - 144.0f, GetScreenHeight() - 96.0f, 132, 40};
+}
+
+std::vector<Button> App::resignButtons() const {
+    const float cx = GetScreenWidth() / 2.0f, y = GetScreenHeight() / 2.0f + 20, w = 160, h = 48, gap = 16;
+    return {{{cx - w - gap / 2, y, w, h}, "Resign", kResignYes}, {{cx + gap / 2, y, w, h}, "Cancel", kResignNo}};
+}
+
+void App::drawResignConfirm() {
+    const int W = GetScreenWidth(), H = GetScreenHeight();
+    DrawRectangle(0, 0, W, H, Fade(BLACK, 0.6f));
+    const char* title = TextFormat("Resign as %s?", resignSide() == White ? "White" : "Black");
+    DrawText(title, (W - MeasureText(title, 40)) / 2, H / 2 - 70, 40, RAYWHITE);
+    const char* hint = "Enter = resign   Esc = cancel";
+    DrawText(hint, (W - MeasureText(hint, 18)) / 2, H / 2 - 20, 18, Fade(RAYWHITE, 0.6f));
+    for (const Button& b : resignButtons()) {
+        const bool hover = CheckCollisionPointRec(cursorPosition(), b.rect);
+        DrawRectangleRec(b.rect, Fade(b.id == kResignYes ? kCheck : DARKGRAY, hover ? 1.0f : 0.75f));
+        DrawText(b.label, static_cast<int>(b.rect.x + (b.rect.width - MeasureText(b.label, 22)) / 2),
+                 static_cast<int>(b.rect.y + 13), 22, RAYWHITE);
+    }
 }
 
 void App::drawMenu() {

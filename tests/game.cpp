@@ -26,7 +26,7 @@ bool sameUnits(const battle::Units& a, const battle::Units& b) {
 
 bool sameState(const Game& a, const Game& b) {
     return samePos(a.pos(), b.pos()) && sameUnits(a.units(), b.units()) && a.status() == b.status() && a.reps() == b.reps() &&
-           a.kingDead() == b.kingDead() && a.ply() == b.ply();
+           a.kingDead() == b.kingDead() && a.ply() == b.ply() && a.resigned() == b.resigned();
 }
 
 // One random turn: an ability if one is usable (sometimes), otherwise a random move; captures are fought out.
@@ -288,6 +288,26 @@ int main() {
         expect(!g.replay(shuffle + " = e2e4") && g.over(), "nothing is played after the game ends");
         g.undo();
         expect(!g.over() && g.encode() == shuffle.substr(0, shuffle.size() - 5), "undo takes back the claim with the last move");
+    }
+
+    // Red if a resignation is not part of the record, is refused off turn, or leaves the game going.
+    {
+        Game g;
+        g.reset(false, 3);
+        expect(g.replay("e2e4 Rw") && g.over() && g.winner() == chess::Black && g.encode() == "e2e4 Rw" && g.actions() == 2,
+               "a resignation off turn replays, ends the game and is encoded");
+        expect(!g.replay("e2e4 Rb e7e5") && g.over(), "nothing is played after a resignation");
+        expect(!g.replay("e2e4 Rw", 1, chess::Black), "a peer can't resign for the other side");
+        expect(g.replay("e2e4 Rb", 1, chess::Black) && g.winner() == chess::White, "a peer resigns for its own side");
+        g.undo();
+        expect(g.over() && g.ply() == 1, "a resignation can't be undone");
+        Game b;
+        b.reset(true, 3);
+        expect(b.replay("e2e4 d7d5 e4d5:0") && b.resign(chess::Black) && !b.pending() && b.encode() == "e2e4 d7d5 Rb" && b.ply() == 2,
+               "resigning drops a pending battle from the record");
+        Game r;
+        r.resetRogue(chess::Position::start(), 3);
+        expect(!r.resign(chess::White) && !r.over(), "a roguelike stage can't be resigned");
     }
 
     // Red if a peer's record could add turns or battle commands for the other side.

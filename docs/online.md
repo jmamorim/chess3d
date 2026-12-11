@@ -29,7 +29,7 @@ The wire format and the saved format, as implemented in `src/net/online.cpp`, `s
 
 Every message is validated on arrival; one that does not fit the current state is ignored.
 
-**`turn <ply> <token>`** is sent by the player who just made a turn (`sendTurn`). `<ply>` is the game's ply before the turn, `<token>` is its record token (see below). A battle capture is announced as `e4d5:`, with the commands to follow in `cmd` messages, and a claimed repetition draw is sent as `=`. The receiver first settles a battle it is showing (it applies the opponent's queued commands, and finishes the battle if it is over). Then it ignores the message unless it is seated, `<ply>` equals its own ply, it is the sender's side to move, no battle is pending and the game is not over. After that:
+**`turn <ply> <token>`** is sent by the player who just made a turn (`sendTurn`). `<ply>` is the game's ply before the turn, `<token>` is its record token (see below). A battle capture is announced as `e4d5:`, with the commands to follow in `cmd` messages, a claimed repetition draw is sent as `=`, and a resignation as `Rw` or `Rb`. A resignation is handled first: it is taken whenever the receiver is seated, `<ply>` equals its own ply, the token names the sender's own side and the game is not over, even on the receiver's turn or during a battle (the battle is dropped). Otherwise the receiver first settles a battle it is showing (it applies the opponent's queued commands, and finishes the battle if it is over). Then it ignores the message unless it is seated, `<ply>` equals its own ply, it is the sender's side to move, no battle is pending and the game is not over. After that:
 
 - `=` claims the repetition draw.
 - An ability token (contains `!`) must be exactly 4 characters, `<file><rank>!<0|1>`, on the board, and `canUseAbility` must allow it.
@@ -47,7 +47,7 @@ The turn is then performed and the room saved.
 - Otherwise, a guest that differs from the host's record, and whose own record does not extend the host's, adopts the host's record. The host never replaces its record this way, so on disagreement the host's record wins. If the guest's record is longer and extends the host's, the host accepts it under the rule above.
 - When a record does not replay, it is refused and the game stays as it was. Afterwards the view is turned to the player's side and the room is saved.
 
-Seeds: both sides roll the same dice. The base seed is `seedFromCode(room)`, the FNV-1a hash (offset 2166136261, prime 16777619) of the room code's bytes. A battle's seed is `battleSeed(base, ply)`, a hash mix of the base and the ply at which the battle begins.
+Seeds: both sides roll the same dice. The base seed is `seedFromCode(room)`, the FNV-1a hash (offset 2166136261, prime 16777619) of the room code's bytes. A battle's seed is `battleSeed(base, ply)`, a hash mix of the base and the ply at which the battle begins. Anyone who knows the room code can therefore work out the dice ahead of time. That is accepted, because online play is meant for friends, not competition.
 
 ### Record tokens
 
@@ -59,6 +59,7 @@ A game record is its turns as space-separated tokens (`Game::encode`, replayed b
 | `e2!0`, `e2!1` | the piece on `e2` uses its support ability (`0`) or strike (`1`) |
 | `e4d5:0142` | a battle capture, with the digits of the commands given in it: 0 Attack, 1 Skill, 2 Skill2, 3 Guard, 4 Ultimate |
 | `=` | a threefold-repetition claim; only ever last |
+| `Rw` / `Rb` | White / Black resigned; only ever last, and either side may send it off turn. A pending battle is dropped from the record. An older build refuses a record that holds one |
 
 A battle that is still in progress is appended last, as `e4d5:` plus the commands so far, and must be the final token. In a record that does not replay, the valid prefix stays applied and the replay reports failure. Move and battle tokens are only accepted when the rules allow them (battle tokens only in a battle game; plain moves only when they do not start a battle).
 

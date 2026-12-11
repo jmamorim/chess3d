@@ -102,6 +102,7 @@ void App::newGame(int mode) {
 
 // Starts an empty game. Online, the seed comes from the room code so both sides roll the same dice.
 void App::reset(bool battleGame, uint32_t seedBase) {
+    confirmResign_ = false;
     game_.reset(battleGame, seedBase);
     boardPopups_.clear();
     boardFx_.clear();
@@ -120,6 +121,23 @@ void App::clearSelection() {
 }
 
 // What every change of game state needs on the UI side.
+void App::resign() {
+    confirmResign_ = false;
+    const int side = resignSide(), ply0 = ply();
+    if (!game_.resign(side)) return;
+    afterResign();
+    sendTurn(ply0, side == White ? "Rw" : "Rb");  // sendTurn does nothing offline
+}
+
+// Game::resign drops a pending battle, so its scene goes too.
+void App::afterResign() {
+    confirmResign_ = false;
+    battle_.reset();
+    arenaFx_.clear();
+    animT_ = 1;
+    afterTurn();
+}
+
 void App::afterTurn() {
     clearSelection();
     searcher_.cancel();
@@ -302,6 +320,21 @@ void App::update(float dt) {
         updateRogueScreen(dt);
         return;
     }
+    // Before the battle and the input lock, so a player can resign mid-battle or on the opponent's turn.
+    if (confirmResign_) {
+        if (!canResign() || IsKeyPressed(KEY_ESCAPE)) confirmResign_ = false;
+        else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) resign();
+        else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            for (const Button& b : resignButtons())
+                if (CheckCollisionPointRec(cursorPosition(), b.rect)) b.id == kResignYes ? resign() : void(confirmResign_ = false);
+        return;
+    }
+    if (canResign() && (IsKeyPressed(KEY_X) || (!battle_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+                                               CheckCollisionPointRec(cursorPosition(), resignButton())))) {
+        confirmResign_ = true;
+        clearSelection();
+        return;
+    }
     if (IsKeyPressed(KEY_R) || (game_.rogue() && promoTo_ < 0 && IsKeyPressed(KEY_ESCAPE))) {
         menuOpen_ = true;
         clearSelection();
@@ -399,6 +432,7 @@ void App::draw() {
     if (battle_) {
         drawBattle();
         if (menuOpen_) drawMenu();
+        else if (confirmResign_) drawResignConfirm();
         EndDrawing();
         return;
     }
@@ -418,6 +452,7 @@ void App::draw() {
         drawHud();
         drawActionPanel();
         drawEndScreen();
+        if (confirmResign_) drawResignConfirm();
     }
     EndDrawing();
 }

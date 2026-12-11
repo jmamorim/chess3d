@@ -142,6 +142,7 @@ private:
     Side human_ = White;
     int level_ = 1;
     bool menuOpen_ = true, gameStarted_ = false;
+    bool confirmResign_ = false;
     Searcher searcher_;
     bool aiStarted_ = false;
 
@@ -186,7 +187,7 @@ private:
 
     static constexpr float kEndFadeSeconds = 0.6f;
 
-    enum EndId { kRematch, kToMenu, kRogueNext };
+    enum EndId { kRematch, kToMenu, kRogueNext, kResignYes, kResignNo };
 
     struct SideStats {
         int battlesWon = 0, piecesLost = 0, abilities = 0;
@@ -204,6 +205,8 @@ private:
 
     const battle::Battle& fight() const { return *game_.pending(); }  // only while battle_ is set
 
+    bool canResign() const { return gameStarted_ && !game_.rogue() && !gameOver() && (!online_ || seated_); }
+    int resignSide() const { return vsAi_ || online_ ? human_ : pos().side; }  // hotseat: the side to move
     bool canClaimDraw() const { return !gameOver() && !inputLocked() && game_.reps() >= 3; }
 
     bool ownPiece(int s) const { return s >= 0 && pos().sq[s] != EMPTY && sideOf(pos().sq[s]) == pos().side; }
@@ -330,6 +333,11 @@ private:
     Rectangle panelRect() const;
     Rectangle abilityButton(int which) const;
     std::vector<Button> endButtons() const;
+    Rectangle resignButton() const;
+    std::vector<Button> resignButtons() const;  // Resign / Cancel in the confirm overlay
+    void resign();
+    void afterResign();
+    void drawResignConfirm();
     std::array<SideStats, 2> gameStats() const;
     void drawHpBar(float x, float y, float w, float h, int hp, int max) const;
     static std::string curseTags(uint8_t c);

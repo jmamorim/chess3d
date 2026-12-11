@@ -52,6 +52,7 @@ void Game::reset(bool battleGame, uint32_t seedBase) {
     pending_.reset();
     pendingCmds_.clear();
     claimed_ = false;
+    resigned_ = -1;
     rogue_ = deadlock_ = passPending_ = false;
     refresh();
 }
@@ -125,7 +126,7 @@ void Game::refresh() {
 
 bool Game::over() const {
     if (rogue_) return deadlock_ || piecesOf(White) == 0 || piecesOf(Black) == 0;
-    return kingDead_ || status_ == Status::Checkmate || status_ == Status::Stalemate || status_ == Status::Repetition;
+    return resigned_ >= 0 || kingDead_ || status_ == Status::Checkmate || status_ == Status::Stalemate || status_ == Status::Repetition;
 }
 
 int Game::winner() const {
@@ -134,6 +135,7 @@ int Game::winner() const {
         const int w = piecesOf(White), b = piecesOf(Black);
         return b > w ? Black : White;  // ties (a deadlock) go to the player
     }
+    if (resigned_ >= 0) return resigned_ == White ? Black : White;
     if (kingDead_) return pos_.kingSquare(White) < 0 ? Black : White;
     if (status_ == Status::Checkmate) return pos_.side == White ? Black : White;
     return -1;
@@ -276,7 +278,7 @@ void Game::finishBattle() {
 }
 
 void Game::undo() {
-    if (pending_ || moves_.empty()) return;
+    if (pending_ || moves_.empty() || resigned_ >= 0) return;  // a resignation is final
     claimed_ = false;
     bool wasPass;
     do {  // a forced pass is not a turn of its own: undoing it also takes back the move that caused it
@@ -300,6 +302,7 @@ std::string Game::encode() const {
     for (const std::string& t : tokens_) out += (out.empty() ? "" : " ") + t;
     if (pending_) out += (out.empty() ? "" : " ") + toUci(pendingMove_) + ":" + pendingCmds_;
     if (claimed_) out += out.empty() ? "=" : " =";
+    if (resigned_ >= 0) out += std::string(out.empty() ? "" : " ") + (resigned_ == White ? "Rw" : "Rb");
     return out;
 }
 
@@ -310,8 +313,16 @@ bool Game::claimRepetition() {
     return true;
 }
 
+bool Game::resign(int side) {
+    if (rogue_ || over() || (side != White && side != Black)) return false;
+    pending_.reset();  // a pending battle followed by a final token can't be written in the record
+    pendingCmds_.clear();
+    resigned_ = side;
+    return true;
+}
+
 int Game::actions() const {
-    int n = static_cast<int>(tokens_.size()) + claimed_;
+    int n = static_cast<int>(tokens_.size()) + claimed_ + (resigned_ >= 0);
     for (const std::string& t : tokens_) {
         if (t == "--") --n;  // passes are automatic, never an action by a player
         const size_t colon = t.find(':');
@@ -328,7 +339,7 @@ int Game::actor() const {
 
 std::string Game::lastToken() const { return tokens_.empty() ? "" : tokens_.back(); }
 
-bool Game::applyToken(const std::string& t, const std::function<bool()>& allowed) {
+bool Game::applyToken(const std::string& t, const std::function<bool(int who)>& allowed) {
     if (t == "--") {  // the pass was already made automatically when the previous turn was applied
         if (!passPending_) return false;
         passPending_ = false;
@@ -336,8 +347,12 @@ bool Game::applyToken(const std::string& t, const std::function<bool()>& allowed
     }
     if (passPending_) return false;
     if (pending_ || over()) return false;  // a battle still in progress (or the game's end) must be last
-    if (t == "=") return allowed() && claimRepetition();
-    if (!allowed()) return false;
+    if (t == "=") return allowed(actor()) && claimRepetition();
+    if (t == "Rw" || t == "Rb") {  // either side may resign, even off turn
+        const int who = t[1] == 'w' ? White : Black;
+        return allowed(who) && resign(who);
+    }
+    if (!allowed(actor())) return false;
     const size_t colon = t.find(':'), bang = t.find('!');
     if (colon != std::string::npos) {
         if (!battleGame_ || bang != std::string::npos) return false;
@@ -353,7 +368,7 @@ bool Game::applyToken(const std::string& t, const std::function<bool()>& allowed
                 pendingCmds_.clear();
                 return false;
             }
-            if (!allowed()) return false;  // the battle stays pending with the commands so far
+            if (!allowed(actor())) return false;  // the battle stays pending with the commands so far
             command(static_cast<battle::Command>(c - '0'));
         }
         if (pending_->over()) finishBattle();
@@ -377,7 +392,7 @@ bool Game::replay(const std::string& tokens, int from, int side) {
     if (rogue_) resetRogue(rogueStart_, rogueUnits_, rules_, seedBase_);
     else reset(battleGame_, seedBase_);
     int n = 0;
-    const auto allowed = [&] { return n++ < from || side < 0 || actor() == side; };
+    const auto allowed = [&](int who) { return n++ < from || side < 0 || who == side; };
     std::istringstream in(tokens);
     std::string t;
     while (in >> t)
