@@ -26,3 +26,4 @@ Option 1. It reuses the engine, is visible straight away, and fits next to the D
 
 ## Notes
 - 2026-12-11 16:24 · Picked by Claude; the user delegated the choice.
+- 2026-12-11 16:42 · The user asked to remove the hint ("remove the hint thing"); removed in L-0023.

@@ -356,13 +356,10 @@ void App::drawHud() {
         DrawText("Choose a promotion piece  (Esc or click elsewhere to cancel)", 12, GetScreenHeight() - 56, 18, kSelect);
     else if (canClaimDraw())
         DrawText("Threefold repetition - press D to claim a draw", 12, GetScreenHeight() - 56, 18, kSelect);
-    else if (hintShown())
-        DrawText(hintReady() ? TextFormat("Hint: %s   (H to hide)", toUci(hintSearcher_.best()).c_str()) : "Looking for a hint...", 12,
-                 GetScreenHeight() - 56, 18, kHint);
 
     const char* help = TextFormat("LMB select/move   %sRMB drag orbit   Wheel zoom   %s%s   F flip   A auto-rotate [%s]",
                                   game_.battleGame() ? "E ability  Q strike   " : "",
-                                  online_ || game_.rogue() ? "" : game_.battleGame() ? "U undo   " : "U undo   H hint   ",
+                                  online_ || game_.rogue() ? "" : "U undo   ",
                                   game_.rogue() ? "Esc menu" : "R new game", autoRotate_ ? "on" : "off");
     DrawText(help, 12, GetScreenHeight() - 28, 16, Fade(RAYWHITE, 0.55f));
 

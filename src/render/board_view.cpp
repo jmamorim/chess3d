@@ -3,7 +3,6 @@
 #include <raylib.h>
 #include <raymath.h>
 
-#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -112,7 +111,6 @@ void App::drawBoard() {
         Vector3 c = squareCenter(s);
         drawMesh(pieces_.cube(), box({1, 0.2f, 1}, {c.x, -0.1f, c.z}), squareColor(s));
     }
-    if (hintReady()) drawHint();
     if (selected_ < 0 || promoTo_ >= 0) return;
     for (const Move& m : game_.legal()) {
         // A promotion appears four times (one per piece); mark its square once.
@@ -121,23 +119,6 @@ void App::drawBoard() {
         const bool capture = m.flags & CAPTURE;
         const float r = capture ? 0.46f : 0.14f;
         drawMesh(pieces_.disc(), box({r, 0.02f, r}, {c.x, 0.0f, c.z}), capture ? kCheck : kTarget);
-    }
-}
-
-// A trail of dots from the hinted piece to its square; a wave runs along it toward the target.
-void App::drawHint() {
-    const Move m = hintSearcher_.best();
-    const Vector3 a = squareCenter(m.from), b = squareCenter(m.to);
-    const float t = static_cast<float>(GetTime());
-    const float ring = 0.40f + 0.04f * sinf(t * 4);
-    drawMesh(pieces_.disc(), box({ring, 0.02f, ring}, {b.x, 0.005f, b.z}), kHint);
-    drawMesh(pieces_.disc(), box({0.30f, 0.02f, 0.30f}, {a.x, 0.005f, a.z}), kHint);
-    const int steps = std::max(2, static_cast<int>(Vector3Distance(a, b) / 0.3f));
-    for (int i = 1; i < steps; ++i) {
-        const float f = static_cast<float>(i) / steps;
-        const Vector3 p = Vector3Lerp(a, b, f);
-        const float r = 0.06f + 0.05f * (0.5f + 0.5f * sinf(t * 6 - f * 8));
-        drawMesh(pieces_.disc(), box({r, 0.02f, r}, {p.x, 0.012f, p.z}), kHint);
     }
 }
 

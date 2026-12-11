@@ -55,7 +55,6 @@ Turn on **Battle mode** in the menu before starting a hotseat, vs-AI or online g
 | E | use the selected piece's support ability (battle mode) |
 | Q | use the selected piece's strike (battle mode) |
 | D | claim a draw on threefold repetition |
-| H | show (or hide) the engine's suggested move (classic offline games) |
 | X | resign, after a confirm (not in roguelike stages) |
 | U / Backspace | undo (against the AI: your last move and its reply; not online) |
 | C | copy the room link (online) |
